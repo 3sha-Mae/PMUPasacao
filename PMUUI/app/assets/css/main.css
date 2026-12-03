@@ -1,0 +1,38 @@
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap');
+
+@import "tailwindcss";
+@import "@nuxt/ui";
+
+@theme static {
+  --color-brand-50: #eef4f9;
+  --color-brand-100: #d3e3ee;
+  --color-brand-200: #a7c7dd;
+  --color-brand-300: #7babcc;
+  --color-brand-400: #4f8fbb;
+  --color-brand-500: #2e6f9e;
+  --color-brand-600: #1f537a;
+  --color-brand-700: #17395C;
+  --color-brand-800: #112a44;
+  --color-brand-900: #0b1c2d;
+  --color-brand-950: #050e17;
+
+  --color-gray-500: #5c6168;
+  --color-gray-600: #4a4e54;
+  --color-gray-700: #3d4045;
+  --color-gray-800: #323539;
+  --color-gray-900: #282a2e;
+  --color-gray-950: #1a1c1e;
+
+  --color-slate-500: #596777;
+  --color-slate-600: #485361;
+  --color-slate-700: #3d4652;
+  --color-slate-800: #343c46;
+  --color-slate-900: #2d333b;
+  --color-slate-950: #1a1e23;
+}
+
+/* Override the default sans font family */
+:root {
+  --font-sans: 'Poppins', sans-serif;
+  --ui-success: #17395C;
+}

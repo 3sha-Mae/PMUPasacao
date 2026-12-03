@@ -1,0 +1,13 @@
+RewriteEngine On
+RewriteBase /
+
+# Let Laravel handle the API (do not SPA-fallback /api/*)
+RewriteRule ^api/ - [L]
+
+# Serve real files and directories as-is
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+
+# SPA fallback: send everything else to the Nuxt entry point
+RewriteRule . /index.html [L]

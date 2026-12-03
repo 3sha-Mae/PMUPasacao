@@ -1,0 +1,28 @@
+linear_regression:
+  model_type: linear
+  alpha: 1.0
+  fit_intercept: true
+
+arima:
+  model_type: arima
+  p: 1
+  d: 0
+  q: 1
+  P: 1
+  D: 0
+  Q: 1
+  m: 7
+  training_days: 365
+  exog: true
+
+sarima:
+  model_type: sarimax
+  p: 1
+  d: 1
+  q: 1
+  P: 1
+  D: 1
+  Q: 1
+  m: 12
+  training_days: 365
+  exog: true
