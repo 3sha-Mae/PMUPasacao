@@ -1,6 +1,6 @@
 <template>
   <div class="text-center text-gray-400 text-sm">
-    <div class="p-10">
+    <div class="p-12">
       <div
         class="flex items-center gap-4 rounded-xl bg-slate-800 p-6 text-white"
       >

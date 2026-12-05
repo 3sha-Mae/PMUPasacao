@@ -129,7 +129,7 @@ const unwrap = (response: any) => response?.data || response;
 </script>
 
 <template>
-  <div class="p-6 max-w-md space-y-6">
+  <div class="pmu-page max-w-md">
     <div>
       <!-- <h1 class="text-2xl font-bold">Change Password</h1> -->
       <p class="text-slate-500">Update your account password.</p>
@@ -141,7 +141,7 @@ const unwrap = (response: any) => response?.data || response;
       </template>
 
       <UForm class="space-y-4 pt-4" :disabled="loading">
-        <UFormField label="Current Password" class="mb-3" :error="errors.current_password" required>
+        <UFormField label="Current Password" class="mb-4" :error="errors.current_password" required>
           <UInput
             v-model="form.current_password"
             type="password"
@@ -151,7 +151,7 @@ const unwrap = (response: any) => response?.data || response;
           />
         </UFormField>
 
-        <UFormField label="New Password" class="mb-3" :error="errors.new_password" required>
+        <UFormField label="New Password" class="mb-4" :error="errors.new_password" required>
           <UInput
             v-model="form.new_password"
             type="password"
@@ -170,7 +170,7 @@ const unwrap = (response: any) => response?.data || response;
           </template>
         </UFormField>
 
-        <UFormField label="Confirm New Password" class="mb-3" :error="errors.confirm_password" required>
+        <UFormField label="Confirm New Password" class="mb-4" :error="errors.confirm_password" required>
           <UInput
             v-model="form.confirm_password"
             type="password"

@@ -45,7 +45,7 @@ const handleSubmit = async () => {
 
 <template>
   <div class="mx-auto w-full max-w-md">
-    <div class="mb-3">
+    <div class="mb-4">
       <UButton icon="i-lucide-arrow-left" class="border border-primary bg-white text-primary" to="/">Back</UButton>
     </div>
 
@@ -55,11 +55,11 @@ const handleSubmit = async () => {
     <UForm @submit.prevent="handleSubmit" class="w-full" :disabled="loading">
       <UFormField label="Email" class="text-xl">
         <UInput v-model="email" icon="i-lucide-user" size="xl" color="secondary" placeholder="Email"
-          :ui="{ base: 'text-lg px-4 py-3' }" class="w-full mb-3" type="email" />
+          :ui="{ base: 'text-lg px-4 py-4' }" class="w-full mb-4" type="email" />
       </UFormField>
 
       <UButton type="submit" block size="xl" variant="outline" color="neutral"
-        class="h-16 rounded-xl text-xl font-semibold mt-5" :loading="loading">
+        class="h-16 rounded-xl text-xl font-semibold mt-6" :loading="loading">
         Send Reset Link
       </UButton>
     </UForm>

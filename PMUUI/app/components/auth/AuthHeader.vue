@@ -1,6 +1,6 @@
 <template>
-  <div class="border-b-4 border-amber-300 px-10 py-8">
-          <div class="flex items-center gap-5">
+  <div class="border-b-4 border-amber-300 px-12 py-8">
+          <div class="flex items-center gap-6">
             <img src="/assets/images/pmu-logo.png" class="h-20 w-20 object-contain" />
 
             <div>

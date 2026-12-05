@@ -35,4 +35,146 @@
 :root {
   --font-sans: 'Poppins', sans-serif;
   --ui-success: #17395C;
+  --pmu-color-background: var(--ui-bg-elevated);
+  --pmu-color-surface: var(--ui-bg);
+  --pmu-color-text: var(--ui-text-highlighted);
+  --pmu-color-muted: var(--ui-text-muted);
+  --pmu-color-primary: var(--ui-primary);
+  --pmu-space-4: 0.25rem;
+  --pmu-space-8: 0.5rem;
+  --pmu-space-12: 0.75rem;
+  --pmu-space-16: 1rem;
+  --pmu-space-24: 1.5rem;
+  --pmu-space-32: 2rem;
+  --pmu-space-48: 3rem;
+  --pmu-field-radius: var(--pmu-space-8);
+  --pmu-panel-inset: var(--pmu-space-16);
+  --pmu-panel-radius: calc(var(--pmu-field-radius) + var(--pmu-panel-inset));
+  --pmu-compact-card-inset: var(--pmu-space-12);
+  --pmu-compact-card-radius: calc(var(--pmu-field-radius) + var(--pmu-compact-card-inset));
+  --pmu-nested-dialog-radius: calc(var(--pmu-compact-card-radius) + var(--pmu-panel-inset));
+  --pmu-menu-inset: var(--pmu-space-8);
+  --pmu-menu-radius: calc(var(--pmu-field-radius) + var(--pmu-menu-inset));
+  --pmu-row-hover: #eceff2;
+}
+
+.dark {
+  --pmu-row-hover: #41464d;
+}
+
+@media (hover: hover) {
+  table > tbody > tr:hover > :is(td, th),
+  .pmu-hover-row:hover {
+    background-color: var(--pmu-row-hover);
+  }
+}
+
+@layer components {
+  .pmu-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--pmu-space-16);
+  }
+
+  .pmu-field {
+    width: 100%;
+    min-width: 0;
+    min-height: var(--pmu-space-48);
+    padding: var(--pmu-space-8) var(--pmu-space-12);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--pmu-field-radius);
+    background-color: var(--pmu-color-background);
+    color: var(--pmu-color-text);
+  }
+
+  .pmu-field:focus-visible {
+    outline: 2px solid var(--pmu-color-primary);
+    outline-offset: 2px;
+  }
+
+  .pmu-shell {
+    --pmu-gutter: var(--pmu-space-16);
+    --pmu-page-width: 105rem;
+  }
+
+  @media (min-width: 40rem) {
+    .pmu-shell { --pmu-gutter: var(--pmu-space-24); }
+  }
+
+  @media (min-width: 64rem) {
+    .pmu-shell { --pmu-gutter: var(--pmu-space-32); }
+  }
+
+  @media (min-width: 96rem) {
+    .pmu-shell { --pmu-gutter: var(--pmu-space-48); }
+  }
+
+  .pmu-content-width {
+    inline-size: 100%;
+    max-inline-size: var(--pmu-page-width);
+    min-inline-size: 0;
+    margin-inline: auto;
+    padding-inline: var(--pmu-gutter);
+  }
+
+  .pmu-page {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+    gap: var(--pmu-space-32);
+  }
+
+  .pmu-toolbar,
+  .pmu-pagination {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: var(--pmu-space-8) var(--pmu-space-16);
+  }
+
+  .pmu-pagination {
+    align-items: center;
+  }
+
+  .pmu-pagination > nav {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  .pmu-pagination > nav [data-slot="list"] {
+    flex-wrap: wrap;
+  }
+
+  .pmu-data-table {
+    max-inline-size: 100%;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius);
+  }
+
+  .pmu-data-table [data-slot="thead"] {
+    background: var(--ui-bg-elevated);
+  }
+
+  .pmu-transaction-item {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: var(--pmu-space-8);
+    margin-block-end: var(--pmu-space-8);
+  }
+
+  .pmu-transaction-item > :first-child {
+    grid-column: 1 / -1;
+  }
+
+  @media (min-width: 48rem) {
+    .pmu-transaction-item {
+      grid-template-columns: minmax(0, 2fr) minmax(7rem, 1fr) minmax(7rem, 1fr) auto auto;
+    }
+
+    .pmu-transaction-item > :first-child {
+      grid-column: auto;
+    }
+  }
 }

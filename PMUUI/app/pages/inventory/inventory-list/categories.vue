@@ -78,10 +78,10 @@ const columns: TableColumn<Category>[] = [
 </script>
 
 <template>
-  <div class="p-6 space-y-5">
+  <div class="pmu-page">
     <h1 class="text-2xl font-bold">Inventory Categories</h1>
 
-    <div v-if="loading" class="flex items-center justify-center py-20">
+    <div v-if="loading" class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
 

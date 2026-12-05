@@ -14,6 +14,7 @@ class InventoryLog extends Model
         'inventory_item_id',
         'action',
         'quantity_changed',
+        'deduction_reason',
         'user_id',
     ];
 

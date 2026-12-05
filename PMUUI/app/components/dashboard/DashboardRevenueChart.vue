@@ -29,7 +29,7 @@ const maxRevenue = computed(() => Math.max(...trend.value.map((t) => Number(t.to
   <div v-else-if="loading" class="text-sm text-gray-400 p-4">
     Loading data...
   </div>
-  <div v-else-if="trend.length > 0 && forecasts.length === 0" class="space-y-3">
+  <div v-else-if="trend.length > 0 && forecasts.length === 0" class="space-y-4">
     <div class="flex items-end gap-1 h-40 border-b border-gray-300 pb-1">
       <div
         v-for="item in trend"
@@ -44,7 +44,7 @@ const maxRevenue = computed(() => Math.max(...trend.value.map((t) => Number(t.to
       <span>Forecasts: {{ forecasts.length }} models</span>
     </div>
   </div>
-  <div v-else-if="trend.length > 0 && forecasts.length > 0" class="space-y-3">
+  <div v-else-if="trend.length > 0 && forecasts.length > 0" class="space-y-4">
     <div class="flex items-end gap-1 h-40 border-b border-gray-300 pb-1">
       <div
         v-for="item in trend"

@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import type { TableColumn } from "@nuxt/ui";
-import { apiFetch, loading } from "~/composables/useApiFetch";
-import { onMounted, ref, computed, h, reactive } from "vue";
+import { apiFetch } from "~/composables/useApiFetch";
+import { onMounted, onUnmounted, ref, computed, h, reactive, watch } from "vue";
 import { getPaginationRowModel } from "@tanstack/vue-table";
 import { useTablePagination } from "~/composables/useTablePagination";
 import { useToast } from "#imports";
 import { usePermissions } from "~/composables/usePermissions";
 import { useRouteRefresh } from "~/composables/useRouteRefresh";
 import Loading from "~/components/Loading.vue";
+import StockAllocationBudget from "~/components/inventory/StockAllocationBudget.vue";
 
 definePageMeta({
   layout: "dashboard",
@@ -18,10 +19,63 @@ const toast = useToast();
 const { registerRefresh } = useRouteRefresh();
 
 const planning = ref<any>(null);
+const loading = ref(true);
+const planningError = ref(false);
+let planningRequest = 0;
 
-// Year and month selection controls, defaulting to the current month
-const selectedYear = ref(new Date().getFullYear());
-const selectedMonth = ref(new Date().getMonth()); // null = all months, 0-11 = specific month
+const manilaPeriod = new Intl.DateTimeFormat("en-PH", {
+  timeZone: "Asia/Manila",
+  year: "numeric",
+  month: "numeric",
+}).formatToParts(new Date());
+const currentYear = Number(manilaPeriod.find((part) => part.type === "year")?.value);
+const selectedYear = ref(currentYear);
+const selectedMonth = ref<number | null>(Number(manilaPeriod.find((part) => part.type === "month")?.value) - 1);
+
+type RevenueComparison = {
+  status: "future" | "past" | "current";
+  period_start: string;
+  period_end: string;
+  actual_through: string | null;
+  actual_revenue: number | null;
+  projected_revenue: number | null;
+  forecast_days: number;
+  period_days: number;
+  comparison_forecast: number | null;
+  comparison_forecast_days: number;
+  elapsed_days: number;
+  variance: number | null;
+  variance_percent: number | null;
+};
+
+const revenueComparison = ref<RevenueComparison | null>(null);
+const revenueLoading = ref(true);
+const revenueError = ref(false);
+let revenueRequest = 0;
+const dateFormatter = new Intl.DateTimeFormat("en-PH", {
+  timeZone: "UTC", month: "short", day: "numeric", year: "numeric",
+});
+
+function dateRange(start: string, end: string | null) {
+  const first = new Date(start + "T00:00:00Z");
+  return end ? dateFormatter.formatRange(first, new Date(end + "T00:00:00Z")) : dateFormatter.format(first);
+}
+
+async function loadRevenueComparison() {
+  const request = ++revenueRequest;
+  revenueLoading.value = true;
+  revenueError.value = false;
+  const params = new URLSearchParams({ year: String(selectedYear.value) });
+  if (selectedMonth.value !== null) params.set("month", String(selectedMonth.value + 1));
+  try {
+    const result = await apiFetch(`/v1/inventory/planning/revenue?${params}`, { parseJson: true });
+    if (request === revenueRequest) revenueComparison.value = result as RevenueComparison;
+  } catch {
+    if (request === revenueRequest) revenueError.value = true;
+  } finally {
+    if (request === revenueRequest) revenueLoading.value = false;
+  }
+}
 
 const monthNames = [
   "All Months",
@@ -39,17 +93,11 @@ const monthNames = [
   "Dec",
 ];
 
-// Available years from forecast data
-const availableYears = computed(() =>
-  [
-    ...new Set(
-      filteredForecasts.value
-        .map((f: any) => new Date(f.forecast_date))
-        .filter((d) => !isNaN(d.getTime()))
-        .map((d) => d.getFullYear())
-    ),
-  ].sort()
-);
+const availableYears = computed(() => [...new Set<number>([
+  currentYear,
+  ...(planning.value?.actual_years ?? []),
+  ...(planning.value?.forecasts ?? []).map((row: { forecast_date: string }) => Number(row.forecast_date.slice(0, 4))),
+])].filter((year) => year >= 1900 && year <= 9998).sort((a, b) => b - a));
 
 const currency = (v: number) =>
   new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(v);
@@ -76,7 +124,7 @@ const editForm = reactive({
   id: 0,
   item_name: "",
   recommended_min: 0,
-  average_daily_usage: 0,
+  average_daily_usage: null as number | null,
 });
 
 async function openEdit(row: any) {
@@ -84,12 +132,11 @@ async function openEdit(row: any) {
   editForm.id = row.item_id ?? row.id;
   editForm.item_name = row.item_name;
   editForm.recommended_min = row.recommended_min ?? row.minimum_stock ?? 0;
-  editForm.average_daily_usage = row.average_daily_usage ?? 0;
+  editForm.average_daily_usage = row.average_daily_usage ?? null;
   showEditModal.value = true;
 }
 
 async function saveEdit() {
-  console.log("Row ID:", editingItem.value.id);
   if (!editingItem.value) return;
   saving.value = true;
   try {
@@ -104,18 +151,7 @@ async function saveEdit() {
     });
     toast.add({ title: "Minimum stock updated", color: "success" });
     showEditModal.value = false;
-    planning.value = null;
-    loading.value = true;
-    const [overview, view] = await Promise.all([
-      apiFetch("/v1/inventory/planning", { parseJson: true }),
-      apiFetch("/v1/inventory/planning/view", { parseJson: true }),
-    ]);
-    planning.value = {
-      ...overview,
-      low_stock_items: view.low_stock_items ?? [],
-      forecasts: view.forecasts ?? [],
-    } as any;
-    loading.value = false;
+    await loadPlanningData();
   } catch (e: any) {
     toast.add({
       title: "Failed to update minimum stock",
@@ -127,146 +163,45 @@ async function saveEdit() {
   }
 }
 
-async function loadPlanningData() {
-  loading.value = true;
-  const [overview, view] = await Promise.all([
-    apiFetch("/v1/inventory/planning", { parseJson: true }),
-    apiFetch("/v1/inventory/planning/view", { parseJson: true }),
-  ]);
-
-  planning.value = {
-    ...overview,
-    low_stock_items: view.low_stock_items ?? [],
-    forecasts: view.forecasts ?? [],
-  } as any;
-  loading.value = false;
+async function loadPlanningData(silent = false) {
+  const request = ++planningRequest;
+  if (!silent) {
+    loading.value = true;
+    planningError.value = false;
+  }
+  try {
+    const [overview, view] = await Promise.all([
+      apiFetch("/v1/inventory/planning", { parseJson: true }),
+      apiFetch("/v1/inventory/planning/view", { parseJson: true }),
+    ]);
+    if (request !== planningRequest) return;
+    planning.value = {
+      ...overview,
+      forecasts: view.forecasts ?? [],
+      actual_years: view.actual_years ?? [],
+    };
+    planningError.value = false;
+  } catch {
+    if (request === planningRequest && (!silent || !planning.value)) planningError.value = true;
+  } finally {
+    if (request === planningRequest) loading.value = false;
+  }
 }
 
-onMounted(async () => {
-  await loadPlanningData();
-  registerRefresh(loadPlanningData);
+const refreshStockOnFocus = () => { void loadPlanningData(true); };
+onMounted(() => {
+  const refresh = () => Promise.all([loadPlanningData(), loadRevenueComparison()]);
+  registerRefresh(refresh);
+  void refresh();
+  window.addEventListener("focus", refreshStockOnFocus);
 });
+onUnmounted(() => window.removeEventListener("focus", refreshStockOnFocus));
 
-const offPeakRevenue = computed(
-  () => planning.value?.off_peak_season?.total_revenue ?? 0
-);
+watch([selectedYear, selectedMonth], loadRevenueComparison);
 const totalItems = computed(() => planning.value?.inventory_summary?.total_items ?? 0);
-const lowStockCount = computed(
-  () => planning.value?.inventory_summary?.low_stock_items ?? 0
-);
 const totalQuantity = computed(
   () => planning.value?.inventory_summary?.total_quantity ?? 0
 );
-
-// Forecasts for this model only
-const filteredForecasts = computed(() =>
-  (planning.value?.forecasts ?? []).filter((f: any) => {
-    const mv = (f.model_version || "").toLowerCase();
-    return mv.includes("sarima");
-  })
-);
-
-// Forecasts for the selected year (and optionally month)
-const selectedForecasts = computed(() =>
-  filteredForecasts.value.filter((f: any) => {
-    const d = new Date(f.forecast_date);
-    if (isNaN(d.getTime())) return false;
-    if (d.getFullYear() !== selectedYear.value) return false;
-    return selectedMonth.value === null || d.getMonth() === selectedMonth.value;
-  })
-);
-
-const projectedRevenue = computed(() =>
-  selectedForecasts.value.reduce(
-    (sum: number, f: any) => sum + Number(f.predicted_revenue ?? 0),
-    0
-  )
-);
-
-const neededBudget = computed(() => {
-  const items = lowStockItemsArray.value;
-  if (!items.length) return 0;
-  return items.reduce((sum: number, item: any) => {
-    const qty =
-      Number(item.minimum_stock ?? item.recommended_min ?? 0) -
-      Number(item.current_quantity ?? item.quantity ?? 0);
-    const price = Number(item.price ?? item.unit_price ?? 0);
-    return sum + Math.max(0, qty) * price;
-  }, 0);
-});
-
-const remainingBudget = computed(() => {
-  return Number(projectedRevenue.value) - Number(neededBudget.value);
-});
-
-const canAffordItem = (item: any): boolean => {
-  const neededQty = Math.max(
-    0,
-    Number(item.minimum_stock ?? item.recommended_min ?? 0) -
-      Number(item.current_quantity ?? item.quantity ?? 0)
-  );
-  const price = Number(item.price ?? item.unit_price ?? 0);
-  const itemCost = neededQty * price;
-  return itemCost <= Number(remainingBudget.value);
-};
-
-const inventoryRecommendation = computed(() => {
-  const budget = Number(remainingBudget.value);
-  const lowStockItems = lowStockItemsArray.value;
-
-  if (budget < 0) {
-    return {
-      type: "overstocked" as const,
-      title: "Budget Exceeded",
-      message:
-        "Planned purchases exceed available budget. Reduce quantities to avoid overspending.",
-      items: [] as Array<{ name: string; canAfford: boolean }>,
-      bgClass: "bg-red-50",
-      borderClass: "border-red-200",
-      borderLeftClass: "border-l-red-500",
-      icon: "i-lucide-alert-triangle",
-      iconClass: "text-red-500",
-      titleClass: "text-red-600",
-      textClass: "text-red-700",
-    };
-  }
-
-  if (lowStockItems.length > 0) {
-    const items = lowStockItems.map((item: any) => ({
-      name: item.item_name,
-      canAfford: canAffordItem(item),
-    }));
-    return {
-      type: "understocked" as const,
-      title: "Understocked Items",
-      message: `${lowStockItems.length} item(s) below minimum. Budget: ${currency(
-        budget
-      )} available.`,
-      items,
-      bgClass: "bg-amber-50",
-      borderClass: "border-amber-200",
-      borderLeftClass: "border-l-amber-500",
-      icon: "i-lucide-package-plus",
-      iconClass: "text-amber-500",
-      titleClass: "text-amber-600",
-      textClass: "text-amber-700",
-    };
-  }
-
-  return {
-    type: "normal" as const,
-    title: "Stock Levels Healthy",
-    message: `Budget: ${currency(budget)} available. No purchases needed.`,
-    items: [] as Array<{ name: string; canAfford: boolean }>,
-    bgClass: "bg-emerald-50",
-    borderClass: "border-emerald-200",
-    borderLeftClass: "border-l-emerald-500",
-    icon: "i-lucide-check-circle-2",
-    iconClass: "text-emerald-500",
-    titleClass: "text-emerald-600",
-    textClass: "text-emerald-700",
-  };
-});
 
 const categoryTypes = computed(() => {
   const byCategory = planning.value?.inventory_summary?.by_category_type ?? {};
@@ -286,134 +221,249 @@ const statusColor: Record<string, string> = {
   out_of_stock: "error",
 };
 
-// Helper functions for computed stock status
-const categoryPercentages: Record<string, number> = {
-  Equipment: 0.8,
-  "Office Supplies": 0.6,
-  Materials: 0.4,
-};
-
-const computeStockStatus = (item: any): string => {
-  if (item.quantity === 0) return "out_of_stock";
-  if (item.status === "damaged") return "damaged";
-  if (item.status === "inactive") return "inactive";
-  const percentage = categoryPercentages[item.category] ?? 0;
-  const threshold = (item.minimum_stock ?? 0) * percentage;
-  return item.quantity < threshold ? "low_stock" : "available";
-};
-
 const computeDaysRemaining = (item: any): number | null => {
   const usage = item.average_daily_usage ?? 0;
   if (usage > 0) return item.quantity / usage;
   return null;
 };
 
-const lowStockItemsArray = computed(() => {
-  const items = planning.value?.low_stock_items;
-  if (!items) return [];
-  if (Array.isArray(items)) return items;
-  if (typeof items.toArray === "function") return items.toArray();
-  return Object.values(items);
-});
+type AlertStatus = "out_of_stock" | "low_stock";
+type StockRecommendation = {
+  item_id: number;
+  item_name: string;
+  category_type: string;
+  inventory_category: string | null;
+  unit: string;
+  unit_cost: number | null;
+  current_quantity: number;
+  recommended_min: number;
+  stock_status: AlertStatus | "available" | "damaged" | "inactive";
+  restock_requested_at: string | null;
+  monthly_usage: Record<string, number | null>;
+  average_daily_usage: number | null;
+  reorder_point: number | null;
+  target_stock: number | null;
+  suggested_order: number | null;
+  estimated_cost: number | null;
+  action: string;
+  reason: string;
+};
 
-const recommendedStockArray = computed(() => {
-  const stock = planning.value?.recommended_stock;
-  if (!stock) return [];
-  if (Array.isArray(stock)) return stock;
-  if (typeof stock.toArray === "function") return stock.toArray();
-  return Object.values(stock);
-});
+const stockRows = computed<StockRecommendation[]>(() => planning.value?.recommended_stock ?? []);
+const stockFilter = ref<AlertStatus | "all">("all");
+const stockActions = ref<HTMLElement | null>(null);
+const recommendationOpen = ref(false);
+const selectedStockId = ref<number | null>(null);
+const recordingRequest = ref(false);
+const selectedStock = computed(() => stockRows.value.find((row) => row.item_id === selectedStockId.value));
+const alertLabel = { out_of_stock: "Out of Stock", low_stock: "Low Stock" };
+const rank = { out_of_stock: 0, low_stock: 1, damaged: 2, available: 3, inactive: 4 };
+const shortage = (row: StockRecommendation) => row.stock_status === "out_of_stock" || row.stock_status === "low_stock";
+const alertCounts = computed(() => ({
+  out_of_stock: stockRows.value.filter((row) => row.stock_status === "out_of_stock").length,
+  low_stock: stockRows.value.filter((row) => row.stock_status === "low_stock").length,
+}));
+const displayedStock = computed(() => stockRows.value
+  .filter((row) => stockFilter.value === "all" || row.stock_status === stockFilter.value)
+  .sort((first, second) => rank[first.stock_status] - rank[second.stock_status]));
+const {
+  page: overviewPage,
+  pageSize: overviewPageSize,
+  pageSizeNumber: overviewPageSizeNumber,
+  tablePagination: overviewTablePagination,
+  goToPageInput: overviewGoToPageInput,
+  totalPages: overviewTotalPages,
+  handleGoToPage: overviewHandleGoToPage,
+} = useTablePagination(() => displayedStock.value.length);
 
-const columns = computed(() => {
-  const cols: TableColumn<any>[] = [
-    { accessorKey: "item_name", header: "Item Name" },
+function showStock(filter: AlertStatus | "all") {
+  stockFilter.value = filter;
+  overviewPage.value = 1;
+  stockActions.value?.focus({ preventScroll: true });
+  stockActions.value?.scrollIntoView({ block: "start" });
+}
+
+function showRecommendation(row: StockRecommendation) {
+  selectedStockId.value = row.item_id;
+  recommendationOpen.value = true;
+}
+
+async function markRestockRequested() {
+  const item = selectedStock.value;
+  if (!item || recordingRequest.value || item.restock_requested_at || !shortage(item)) return;
+
+  recordingRequest.value = true;
+  try {
+    const result = await apiFetch(`/v1/inventory/planning/items/${item.item_id}/restock-request`, {
+      method: "POST", parseJson: true, throwOnError: true,
+    }) as { restock_requested_at: string };
+    const current = stockRows.value.find((row) => row.item_id === item.item_id);
+    if (current && shortage(current)) current.restock_requested_at = result.restock_requested_at;
+    toast.add({ title: "Restock request recorded", color: "success" });
+  } catch (error) {
+    const failure = error as { status?: number; body?: { message?: string } };
+    toast.add({ title: failure.body?.message ?? "Could not record the restock request", color: "error" });
+  } finally {
+    await loadPlanningData(true);
+    recordingRequest.value = false;
+  }
+}
+
+const requestTime = new Intl.DateTimeFormat("en-PH", {
+  timeZone: "Asia/Manila", dateStyle: "medium", timeStyle: "short",
+});
+const monthFormatter = new Intl.DateTimeFormat("en-PH", { month: "short", timeZone: "UTC" });
+const columns = computed<TableColumn<StockRecommendation>[]>(() => {
+  const cols: TableColumn<StockRecommendation>[] = [
+    { accessorKey: "item_name", header: "Item" },
+    { accessorKey: "stock_status", header: "Stock alert" },
+    { accessorKey: "current_quantity", header: "On hand" },
     {
-      accessorKey: "category_type",
-      header: "Category",
-      cell: ({ row }) => {
-        const type = row.getValue("category_type");
-        return h(
-          "UBadge",
-          { variant: "subtle", color: getCategoryColor(type) },
-          () => type
-        );
-      },
+      accessorKey: "monthly_usage",
+      header: "Monthly usage",
+      cell: ({ row }) => h("ul", { class: "text-sm text-muted" },
+        Object.entries(row.original.monthly_usage).map(([month, units]) =>
+          h("li", { key: month }, monthFormatter.format(new Date(month + "-01T00:00:00Z")) +
+            ": " + (units ?? "No record")),
+        ),
+      ),
     },
     {
-      accessorKey: "current_quantity",
-      header: "Current Qty",
-      cell: ({ row }) => {
-        const qty = row.getValue("current_quantity");
-        return h(
-          "span",
-          { class: qty <= 5 ? "text-warning font-semibold" : "" },
-          () => qty
-        );
-      },
+      accessorKey: "action",
+      header: "Recommended action",
+      cell: ({ row }) => h("div", { class: "min-w-48 space-y-1" }, [
+        h("p", { class: "font-semibold text-highlighted" }, row.original.action),
+        h("p", { class: "text-sm text-muted" }, row.original.reason),
+      ]),
     },
-    // { accessorKey: 'minimum_stock', header: 'Min Stock', cell: ({ row }) => row.getValue('minimum_stock') ?? 0 },
-    // { accessorKey: 'reorder_quantity', header: 'Restock Qty', cell: ({ row }) => row.getValue('reorder_quantity') ?? 0 },
-    // { accessorKey: 'average_daily_usage', header: 'Avg Daily Usage', cell: ({ row }) => row.g1etValue('average_daily_usage') ?? 0 },
-    // { accessorKey: 'estimated_monthly_usage', header: 'Est. Monthly Usage' },
-    { accessorKey: "recommended_min", header: "Recommended Min" },
-    // { accessorKey: 'reorder_point', header: 'Reorder Point' },
     {
-      accessorKey: "stock_status",
-      header: "Stock Status",
-      cell: ({ row }) => {
-        const item = row.original;
-        const s = computeStockStatus(item);
-        return h(
-          "UBadge",
-          { variant: "subtle", color: statusColor[s] || "neutral" },
-          () => s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
-        );
-      },
+      accessorKey: "suggested_order",
+      header: "Order quantity",
+      cell: ({ row }) => row.original.suggested_order ?? "—",
     },
-    // {
-    //   accessorKey: 'days_remaining', header: 'Days Remaining', cell: ({ row }) => {
-    //     const item = row.original
-    //     const days = computeDaysRemaining(item)
-    //     return days !== null ? days.toFixed(1) : 'N/A'
-    //   }
-    // },
     {
-      accessorKey: "needs_reorder",
-      header: "Restock?",
-      cell: ({ row }) => {
-        return row.getValue("needs_reorder") ? "Yes" : "No";
-      },
+      accessorKey: "estimated_cost",
+      header: "Estimated cost",
+      cell: ({ row }) => row.original.estimated_cost === null
+        ? (row.original.suggested_order ? "Price unavailable" : "—")
+        : currency(row.original.estimated_cost),
     },
   ];
-
   if (can("edit inventory")) {
-    cols.push({ accessorKey: "action", header: "Action" });
+    cols.push({ id: "actionEdit", header: "Edit minimum" });
   }
-
   return cols;
 });
 </script>
 
 <template>
-  <div class="p-6 space-y-6">
+  <div class="pmu-page">
     <div class="flex items-center justify-between">
       <div>
         <!-- <h1 class="text-2xl font-bold">Inventory Planning</h1> -->
-        <p class="text-slate-500">
+        <p class="text-sm text-pretty text-muted">
           Inventory and resource planning based on current stock and revenue forecasts.
         </p>
       </div>
     </div>
 
-    <div v-if="loading" class="flex items-center justify-center py-20">
+    <div v-if="loading" class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
 
+    <UAlert v-else-if="planningError" color="error" title="Unable to load inventory planning." />
     <template v-else-if="planning">
+      <UCard>
+        <template #header><h2 class="font-semibold text-highlighted">Stock notifications</h2></template>
+        <div class="flex flex-wrap gap-4">
+          <UButton
+            v-for="status in (['out_of_stock', 'low_stock'] as const)"
+            :key="status"
+            :color="status === 'out_of_stock' ? 'error' : 'warning'"
+            :variant="stockFilter === status ? 'solid' : 'soft'"
+            :aria-pressed="stockFilter === status"
+            @click="showStock(status)"
+          >
+            {{ alertLabel[status] }} <span class="font-bold tabular-nums">{{ alertCounts[status] }}</span>
+          </UButton>
+        </div>
+      </UCard>
+
+      <UCard>
+        <template #header>
+          <div class="flex flex-wrap items-center justify-between gap-4">
+            <h2 class="font-semibold text-highlighted">Actual vs. Projected Revenue</h2>
+            <div class="flex flex-wrap gap-4">
+              <div class="flex items-center gap-2 text-sm">
+                <label for="planning-year">Year</label>
+                <select id="planning-year" v-model="selectedYear" class="rounded-md border border-default bg-default px-4 py-2">
+                  <option v-for="year in availableYears" :key="year" :value="year">{{ year }}</option>
+                </select>
+              </div>
+              <div class="flex items-center gap-2 text-sm">
+                <label for="planning-month">Month</label>
+                <select id="planning-month" v-model="selectedMonth" class="rounded-md border border-default bg-default px-4 py-2">
+                  <option v-for="(month, index) in monthNames" :key="month" :value="index === 0 ? null : index - 1">
+                    {{ month }}
+                  </option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </template>
+        <div aria-live="polite">
+          <p v-if="revenueLoading" class="text-sm text-muted">Loading revenue for the selected period…</p>
+          <p v-else-if="revenueError" class="text-sm text-error">Unable to load revenue for the selected period.</p>
+          <template v-else-if="revenueComparison">
+            <dl class="grid gap-4 sm:grid-cols-2">
+              <div>
+                <dt class="text-sm text-muted">Actual Revenue</dt>
+                <dd class="text-xl font-bold text-highlighted">
+                  {{ revenueComparison.actual_revenue === null ? "Pending" : currency(revenueComparison.actual_revenue) }}
+                </dd>
+                <dd class="text-sm text-muted">
+                  {{ revenueComparison.actual_through
+                    ? dateRange(revenueComparison.period_start, revenueComparison.actual_through)
+                    : "This period has not started." }}
+                </dd>
+              </div>
+              <div>
+                <dt class="text-sm text-muted">Projected Revenue</dt>
+                <dd class="text-xl font-bold text-highlighted">
+                  {{ revenueComparison.projected_revenue === null ? "Unavailable" : currency(revenueComparison.projected_revenue) }}
+                </dd>
+                <dd class="text-sm text-muted">
+                  {{ dateRange(revenueComparison.period_start, revenueComparison.period_end) }}
+                  · {{ revenueComparison.forecast_days }} of {{ revenueComparison.period_days }} forecast days
+                  <span v-if="revenueComparison.forecast_days > 0 && revenueComparison.forecast_days < revenueComparison.period_days"> · Partial</span>
+                </dd>
+              </div>
+            </dl>
+            <div v-if="revenueComparison.status !== 'future'" class="mt-4 border-t border-default pt-4 text-sm">
+              <p class="font-semibold text-highlighted">Variance for the same dates</p>
+              <template v-if="revenueComparison.variance !== null">
+                <p>
+                  {{ currency(revenueComparison.variance) }}
+                  <span v-if="revenueComparison.variance_percent !== null">({{ revenueComparison.variance_percent }}%)</span>
+                </p>
+                <p class="text-muted">
+                  Compared with {{ currency(revenueComparison.comparison_forecast ?? 0) }} projected for
+                  {{ dateRange(revenueComparison.period_start, revenueComparison.actual_through) }}.
+                </p>
+              </template>
+              <p v-else class="text-muted">
+                Forecast saved before the period covers {{ revenueComparison.comparison_forecast_days }}
+                of {{ revenueComparison.elapsed_days }} elapsed days. Variance is available when all elapsed days are covered.
+              </p>
+            </div>
+          </template>
+        </div>
+      </UCard>
+
       <!-- Inventory Summary -->
       <UCard>
         <template #header>Inventory Summary</template>
-        <div class="grid gap-4 sm:grid-cols-3">
+        <div class="grid gap-4 sm:grid-cols-2">
           <div>
             <p class="text-sm text-slate-500">Total Items</p>
             <p class="text-xl font-bold">{{ totalItems }}</p>
@@ -422,177 +472,109 @@ const columns = computed(() => {
             <p class="text-sm text-slate-500">Total Quantity</p>
             <p class="text-xl font-bold">{{ totalQuantity }}</p>
           </div>
-          <div>
-            <p class="text-sm text-slate-500">Low Stock</p>
-            <p class="text-xl font-bold text-warning">{{ lowStockCount }}</p>
-          </div>
         </div>
       </UCard>
 
-      <!-- Inventory Recommendation -->
-      <UCard
-        :class="[
-          inventoryRecommendation.bgClass,
-          inventoryRecommendation.borderClass,
-          inventoryRecommendation.borderLeftClass,
-          'border-l-4',
-        ]"
-      >
-        <div class="flex items-start gap-3 p-4">
-          <div
-            class="flex-shrink-0 w-10 h-10 rounded-full bg-white/60 flex items-center justify-center"
-          >
-            <i
-              :class="[
-                inventoryRecommendation.icon,
-                inventoryRecommendation.iconClass,
-                'text-2xl',
-              ]"
-            ></i>
-          </div>
-          <div class="flex-1 min-w-0">
-            <h3 class="font-semibold" :class="inventoryRecommendation.titleClass">
-              {{ inventoryRecommendation.title }}
-            </h3>
-            <p class="text-sm mt-1" :class="inventoryRecommendation.textClass">
-              {{ inventoryRecommendation.message }}
-            </p>
-            <div
-              v-if="
-                inventoryRecommendation.type === 'understocked' &&
-                inventoryRecommendation.items.length
-              "
-              class="mt-3 flex flex-wrap gap-1.5"
-            >
-              <span
-                v-for="item in inventoryRecommendation.items"
-                :key="item.name"
-                class="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-full"
-                :class="
-                  item.canAfford
-                    ? 'bg-emerald-100 text-emerald-700'
-                    : 'bg-red-100 text-red-700'
-                "
-              >
-                {{ item.name }}
-                <span
-                  class="w-1.5 h-1.5 rounded-full"
-                  :class="item.canAfford ? 'bg-emerald-500' : 'bg-red-500'"
-                ></span>
-              </span>
+      <section ref="stockActions" tabindex="-1" aria-labelledby="recommended-stock-actions">
+        <UCard>
+          <template #header>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="recommended-stock-actions" class="font-semibold text-highlighted">Recommended Stock Actions</h2>
+              <UButton v-if="stockFilter !== 'all'" size="sm" variant="outline" color="neutral" @click="showStock('all')">
+                Show all items
+              </UButton>
             </div>
-          </div>
-        </div>
-      </UCard>
-
-      <!-- Budget Overview -->
-      <UCard>
-        <template #header>
-          <div class="flex flex-wrap items-center gap-4 sm:flex-col sm:gap-2">
-            <div class="flex items-center space-x-4">
-              <label class="text-xs text-gray-500">Year:</label>
-              <select
-                v-model="selectedYear"
-                class="border border-gray-300 rounded px-2 py-1 text-sm w-24"
-              >
-                <option v-for="year in availableYears" :key="year" :value="year">
-                  {{ year }}
-                </option>
-              </select>
-              <div class="flex items-center space-x-2">
-                <label class="text-xs text-gray-500">Month:</label>
-                <select
-                  v-model="selectedMonth"
-                  class="border border-gray-300 rounded px-2 py-1 text-sm w-28"
-                >
-                  <option
-                    v-for="(month, index) in monthNames"
-                    :key="index"
-                    :value="index === 0 ? null : index - 1"
-                  >
-                    {{ month }}
-                  </option>
-                </select>
-              </div>
-            </div>
-          </div>
-        </template>
-        <div class="grid gap-4 sm:grid-cols-3">
-          <div>
-            <p class="text-sm text-slate-500">Projected Revenue</p>
-            <p class="text-xl font-bold text-primary">
-              {{ currency(projectedRevenue) }}
+            <p v-if="stockFilter !== 'all'" class="text-sm text-muted">Showing {{ alertLabel[stockFilter].toLowerCase() }} items.</p>
+            <p class="mt-1 text-sm text-muted">
+              Current stock and operations issues recorded during
+              {{ dateRange(planning.stock_planning.period_start, planning.stock_planning.period_end) }}.
             </p>
-          </div>
-          <div>
-            <p class="text-sm text-slate-500">Needed Budget</p>
-            <p class="text-xl font-bold text-warning">
-              {{ currency(neededBudget) }}
-            </p>
-          </div>
-          <div>
-            <p class="text-sm text-slate-500">Remaining Budget</p>
-            <p
-              class="text-xl font-bold"
-              :class="remainingBudget >= 0 ? 'text-success' : 'text-error'"
-            >
-              {{ currency(remainingBudget) }}
-            </p>
-          </div>
-        </div>
-      </UCard>
-
-      <!-- Recommended Stock Levels -->
-      <UCard>
-        <template #header>Recommended Stock Levels</template>
-        <UTable
-          :data="recommendedStockArray"
-          :columns="columns"
-          :pagination-options="{
-            getPaginationRowModel: getPaginationRowModel(),
-          }"
-          v-model:pagination="overviewTablePagination"
-          :loading="loading"
-        >
-          <template #action-cell="{ row }">
-            <UButton
-              v-if="can('edit inventory')"
-              size="xs"
-              color="info"
-              @click="openEdit(row.original)"
-              icon="i-lucide-edit"
-            ></UButton>
           </template>
-        </UTable>
+          <details class="mb-4 text-sm text-muted">
+            <summary class="cursor-pointer font-medium text-highlighted">How recommendations are calculated</summary>
+            <ul class="mt-2 list-disc space-y-1 pl-6">
+              <li>Daily usage is total operations issues divided by the days in the three complete months.</li>
+              <li>Reorder point uses the higher of minimum stock and daily usage for {{ planning.stock_planning.lead_days }} days, rounded up, plus {{ planning.stock_planning.safety_stock }} safety units.</li>
+              <li>The configured minimum still triggers a restock recommendation when usage history is incomplete.</li>
+              <li>Target stock covers lead time and a {{ planning.stock_planning.review_days }}-day review cycle, plus safety stock.</li>
+              <li>At or below the reorder point, order the difference between the target and stock on hand. Check outstanding orders before purchasing.</li>
+              <li>Damage, count adjustments, and unclassified deductions are excluded from usage.</li>
+              <li>Record operations issues using Deduct Stock in the inventory item’s details.</li>
+            </ul>
+          </details>
+          <UTable
+            class="pmu-data-table"
+            :data="displayedStock"
+            caption="Stock recommendations by inventory item"
+            :ui="{ caption: 'sr-only' }"
+            :columns="columns"
+            :pagination-options="{
+              getPaginationRowModel: getPaginationRowModel(),
+            }"
+            :pagination="overviewTablePagination"
+            :loading="loading"
+            :empty="stockFilter === 'all' ? 'No inventory items.' : 'No items with this stock alert.'"
+          >
+            <template #item_name-cell="{ row }">
+              <button
+                type="button"
+                class="text-left font-medium text-primary underline underline-offset-2"
+                @click="showRecommendation(row.original)"
+              >{{ row.original.item_name }}</button>
+            </template>
+            <template #stock_status-cell="{ row }">
+              <div v-if="shortage(row.original)" class="space-y-1">
+                <UBadge :color="row.original.stock_status === 'out_of_stock' ? 'error' : 'warning'" variant="subtle">
+                  {{ row.original.stock_status === 'out_of_stock' ? 'Out of Stock' : 'Low Stock' }}
+                </UBadge>
+                <p v-if="row.original.restock_requested_at" class="text-sm text-muted">Restock requested</p>
+              </div>
+              <span v-else class="text-sm capitalize text-muted">{{ row.original.stock_status }}</span>
+            </template>
+            <template #actionEdit-cell="{ row }">
+              <UButton
+                v-if="can('edit inventory')"
+                size="xs"
+                color="info"
+                @click="openEdit(row.original)"
+                icon="i-lucide-edit"
+                aria-label="Edit minimum stock"
+              ></UButton>
+            </template>
+          </UTable>
 
-        <div class="flex items-center justify-between mt-4">
-          <div class="flex items-center gap-2">
-            <span class="text-sm text-slate-500">Rows per page:</span>
-            <USelect
-              v-model="overviewPageSize"
-              :items="[5, 10, 20, 30, 50]"
-              class="w-20"
+          <div v-if="displayedStock.length" class="pmu-pagination mt-4">
+            <div class="flex items-center gap-2">
+              <span class="text-sm text-slate-500">Rows per page:</span>
+              <USelect
+                v-model="overviewPageSize"
+                :items="[5, 10, 20, 30, 50]"
+                class="w-20"
+              />
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-sm text-slate-500">Go to page:</span>
+              <UInput
+                v-model="overviewGoToPageInput"
+                type="number"
+                :min="1"
+                :max="overviewTotalPages"
+                class="w-16"
+                @keyup.enter="overviewHandleGoToPage"
+              />
+              <UButton size="sm" @click="overviewHandleGoToPage">Go</UButton>
+            </div>
+            <UPagination
+              v-if="overviewTotalPages > 1"
+              :total="displayedStock.length"
+              v-model:page="overviewPage"
+              :items-per-page="overviewPageSizeNumber"
             />
           </div>
-          <div class="flex items-center gap-2">
-            <span class="text-sm text-slate-500">Go to page:</span>
-            <UInput
-              v-model="overviewGoToPageInput"
-              type="number"
-              :min="1"
-              :max="overviewTotalPages"
-              class="w-16"
-              @keyup.enter="overviewHandleGoToPage"
-            />
-            <UButton size="sm" @click="overviewHandleGoToPage">Go</UButton>
-          </div>
-          <UPagination
-            :total="recommendedStockArray.length"
-            v-model:page="overviewPage"
-            :items-per-page="overviewPageSize"
-          />
-        </div>
-      </UCard>
+        </UCard>
+      </section>
+
+      <StockAllocationBudget :stock="stockRows" :can-edit="can('edit inventory')" />
 
       <!-- Inventory by Category Type -->
       <UCard v-if="categoryTypes.length">
@@ -620,37 +602,6 @@ const columns = computed(() => {
         </div>
       </UCard>
 
-      <!-- Low Stock Alerts -->
-      <UCard>
-        <template #header>Low Stock Alerts</template>
-        <div v-if="lowStockItemsArray.length" class="space-y-3">
-          <div
-            v-for="item in lowStockItemsArray"
-            :key="item.id || item.item_name"
-            class="flex items-center justify-between py-2 border-b last:border-0"
-          >
-            <div>
-              <p class="text-sm font-medium">{{ item.item_name }}</p>
-              <p class="text-xs text-slate-500 capitalize">
-                {{ item.category_type || item.category }} • {{ item.category }}
-              </p>
-            </div>
-            <UBadge
-              :color="
-                computeStockStatus(item) === 'out_of_stock' ||
-                computeStockStatus(item) === 'damaged'
-                  ? 'error'
-                  : 'warning'
-              "
-              variant="subtle"
-            >
-              {{ item.current_quantity ?? item.quantity }} left
-            </UBadge>
-          </div>
-        </div>
-        <p v-else class="text-sm text-slate-400">All inventory levels are healthy.</p>
-      </UCard>
-
       <!-- Forecast Overview -->
       <!-- <UCard>
         <template #header>Forecast Overview</template>
@@ -668,18 +619,47 @@ const columns = computed(() => {
       </UCard> -->
     </template>
 
+    <UModal v-model:open="recommendationOpen" :title="selectedStock?.item_name ?? 'Stock recommendation'">
+      <template #body>
+        <div v-if="selectedStock" class="space-y-4">
+          <p class="font-semibold text-highlighted">{{ selectedStock.action }}</p>
+          <p class="text-sm text-muted">{{ selectedStock.reason }}</p>
+          <dl class="grid grid-cols-2 gap-4 text-sm">
+            <div><dt class="text-muted">On hand</dt><dd>{{ selectedStock.current_quantity }}</dd></div>
+            <div><dt class="text-muted">Minimum stock</dt><dd>{{ selectedStock.recommended_min }}</dd></div>
+            <div><dt class="text-muted">Suggested order</dt><dd>{{ selectedStock.suggested_order ?? 'Needs review' }}</dd></div>
+            <div><dt class="text-muted">Estimated cost</dt><dd>{{ selectedStock.estimated_cost === null ? 'Unavailable' : currency(selectedStock.estimated_cost) }}</dd></div>
+          </dl>
+          <p v-if="selectedStock.restock_requested_at" class="text-sm font-medium">
+            Restock requested · {{ requestTime.format(new Date(selectedStock.restock_requested_at)) }} Philippine time
+          </p>
+          <p v-else-if="shortage(selectedStock)" class="text-sm text-muted">
+            Mark the item as requested after staff ask for a refill or purchase.
+          </p>
+        </div>
+      </template>
+      <template #footer>
+        <UButton variant="ghost" @click="recommendationOpen = false">Close</UButton>
+        <UButton
+          v-if="selectedStock && shortage(selectedStock) && !selectedStock.restock_requested_at && can('edit inventory')"
+          :loading="recordingRequest"
+          @click="markRestockRequested"
+        >Mark as restock requested</UButton>
+      </template>
+    </UModal>
+
     <!-- Edit Minimum Stock Modal -->
     <UModal v-model:open="showEditModal">
       <template #header> Edit Minimum Stock </template>
       <template #body>
-        <div class="space-y-4">
-          <p class="text-sm text-slate-500">
+        <div class="pmu-form">
+          <p class="text-sm text-(--pmu-color-muted)">
             Item: <span class="font-medium">{{ editForm.item_name }}</span>
           </p>
-          <p class="text-sm text-slate-500">
-            Avg Daily Usage: {{ editForm.average_daily_usage }}
+          <p class="text-sm text-(--pmu-color-muted)">
+            Avg Daily Usage: {{ editForm.average_daily_usage ?? "Unavailable" }}
           </p>
-          <UFormField label="Minimum Stock" class="mb-3">
+          <UFormField label="Minimum Stock">
             <UInput
               type="number"
               v-model="editForm.recommended_min"

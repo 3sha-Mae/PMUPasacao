@@ -50,7 +50,8 @@ class ARIMAModel(BaseModel):
 
         exog = None
         if exog_col and exog_col in data.columns:
-            exog = data.set_index(date_col)[exog_col].asfreq("D").interpolate(method="linear").ffill().fillna(0)
+            exog = pd.to_numeric(data.set_index(date_col)[exog_col], errors="coerce")
+            exog = exog.asfreq("D").interpolate(method="linear").ffill().fillna(0)
 
         split = int(len(series) * (1 - test_size))
         train, test = series.iloc[:split], series.iloc[split:]

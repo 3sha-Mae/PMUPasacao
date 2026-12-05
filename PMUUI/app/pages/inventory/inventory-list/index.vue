@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InventoryEditStatus from "~/components/inventory/InventoryEditStatus.vue";
 import type { TableColumn } from "@nuxt/ui";
 import { apiFetch } from "~/composables/useApiFetch";
 import type { SelectItem } from "@nuxt/ui";
@@ -80,6 +81,7 @@ type Inventory = {
   average_daily_usage: number;
   status: string;
   stock_status: string;
+  recommended_action: string;
   days_remaining: number | null;
 };
 
@@ -200,21 +202,18 @@ const columns: TableColumn<Inventory>[] = [
   //     return value !== null && value !== undefined ? value.toFixed(1) : "N/A";
   //   },
   // },
-  { accessorKey: "action", header: "Action" },
+  {
+    accessorKey: "recommended_action",
+    header: "Recommended action",
+    cell: ({ row }) => h("span", { class: "block min-w-32" }, row.original.recommended_action),
+  },
+  { accessorKey: "action", header: "Actions" },
 ];
 
 const categoryOptions: SelectItem[] = [
   { label: "Equipment", value: "Equipment" },
   { label: "Materials", value: "Materials" },
   { label: "Office Supplies", value: "Office Supplies" },
-];
-
-const statusOptions: SelectItem[] = [
-  { label: "Available", value: "available" },
-  { label: "Inactive", value: "inactive" },
-  { label: "Damaged", value: "damaged" },
-  { label: "Low Stock", value: "low_stock" },
-  { label: "Out of Stock", value: "out_of_stock" },
 ];
 
 const createStatusOptions: SelectItem[] = [
@@ -271,7 +270,7 @@ function openEdit(row: any) {
   form.category = row.category;
   form.quantity = row.quantity;
   form.unit = row.unit ?? "pcs";
-  form.status = row.status;
+  form.status = "keep";
   form.minimum_stock = row.minimum_stock ?? 0;
   showModal.value = true;
 }
@@ -287,7 +286,11 @@ async function save() {
     };
     const category_type = categoryTypeMap[form.category] || "supplies";
 
-    const payload = { ...form, category_type, minimum_stock: form.minimum_stock };
+    const payload = {
+      ...form,
+      status: form.status === "keep" ? undefined : form.status,
+      category_type,
+    };
 
     if (modalMode.value === "edit" && editingItem.value) {
       await apiFetch(`/v1/inventory/items/${editingItem.value.id}/update`, {
@@ -360,7 +363,7 @@ async function adjustQuantity(row: any, delta: number) {
     await apiFetch(`/v1/inventory/items/${row.id}/${endpoint}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ quantity, minimum_stock: row.minimum_stock }),
+      body: JSON.stringify({ quantity }),
       parseJson: true,
     });
     toast.add({
@@ -410,7 +413,7 @@ async function commitQuantity(row: any) {
     await apiFetch(`/v1/inventory/items/${id}/${endpoint}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ quantity, minimum_stock: row.minimum_stock }),
+      body: JSON.stringify({ quantity }),
       parseJson: true,
     });
     delete qtyDraft.value[id];
@@ -429,12 +432,11 @@ async function commitQuantity(row: any) {
 </script>
 
 <template>
-  <div class="p-6">
-    <div class="flex justify-between mb-5">
+  <div class="pmu-page">
+    <div v-if="can('create inventory')" class="flex justify-start">
       <!-- <h1 class="text-2xl font-bold">Inventory</h1> -->
 
       <UButton
-        v-if="can('create inventory')"
         icon="i-lucide-plus"
         @click="openCreate"
       >
@@ -442,15 +444,15 @@ async function commitQuantity(row: any) {
       </UButton>
     </div>
 
-    <div class="flex gap-4 mb-4 flex-wrap">
-      <UFormField label="Search by Name" class="w-64">
+    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(14rem,1.4fr)_1fr_1fr]">
+      <UFormField label="Search by Name" class="min-w-0">
         <UInput
           v-model="searchName"
           placeholder="Item name..."
           class="w-full"
         />
       </UFormField>
-        <UFormField label="Filter by Status" class="w-48">
+      <UFormField label="Filter by Status" class="min-w-0">
         <USelect
           v-model="searchStatus"
           :items="[
@@ -465,7 +467,7 @@ async function commitQuantity(row: any) {
           class="w-full"
         />
       </UFormField>
-      <UFormField label="Filter by Category" class="w-48">
+      <UFormField label="Filter by Category" class="min-w-0">
         <USelect
           v-model="searchCategory"
           :items="[
@@ -480,12 +482,12 @@ async function commitQuantity(row: any) {
       </UFormField>
     </div>
 
-    <div v-if="loading" class="flex items-center justify-center py-20">
+    <div v-if="loading" class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
 
     <div v-else>
-      <UTable :data="data" :columns="columns" :loading="loading">
+      <UTable class="pmu-data-table" :data="data" :columns="columns" :loading="loading">
         <template #action-cell="{ row }">
           <UButton
             class="me-2"
@@ -503,6 +505,7 @@ async function commitQuantity(row: any) {
             color="info"
             @click="openEdit(row.original)"
             icon="i-lucide-edit"
+            aria-label="Edit inventory item"
           ></UButton>
           <UButton
             v-if="can('delete inventory')"
@@ -514,7 +517,7 @@ async function commitQuantity(row: any) {
         </template>
       </UTable>
 
-      <div class="flex items-center justify-between mt-4">
+      <div class="pmu-pagination mt-4">
         <div class="flex items-center gap-2">
           <span class="text-sm text-slate-500">Rows per page:</span>
           <USelect
@@ -543,19 +546,13 @@ async function commitQuantity(row: any) {
       </div>
     </div>
 
-    <UModal v-model:open="showModal">
-      <template #header>
-        {{
-          modalMode === "view"
-            ? "View Inventory Item"
-            : modalMode === "edit"
-              ? "Edit Inventory Item"
-              : "New Inventory Item"
-        }}
-      </template>
+    <UModal
+      v-model:open="showModal"
+      :title="modalMode === 'view' ? 'View Inventory Item' : modalMode === 'edit' ? 'Edit Inventory Item' : 'New Inventory Item'"
+    >
       <template #body>
-        <div class="space-y-4">
-          <UFormField label="Item Name" class="mb-3">
+        <div class="pmu-form">
+          <UFormField label="Item Name">
             <UInput
               v-model="form.item_name"
               :disabled="modalMode === 'view'"
@@ -563,7 +560,7 @@ async function commitQuantity(row: any) {
             />
           </UFormField>
 
-          <UFormField label="Category" class="mb-3">
+          <UFormField label="Category">
             <USelect
               v-model="form.category"
               :items="categoryOptions"
@@ -572,8 +569,8 @@ async function commitQuantity(row: any) {
             />
           </UFormField>
 
-          <div class="flex">
-            <UFormField label="Quantity" class="mb-3 w-full mr-3">
+          <div class="grid grid-cols-2 gap-4">
+            <UFormField label="Quantity" class="min-w-0">
               <UInput
                 type="number"
                 v-model="form.quantity"
@@ -582,7 +579,7 @@ async function commitQuantity(row: any) {
               />
             </UFormField>
 
-            <UFormField label="Unit" class="mb-3 w-full">
+            <UFormField label="Unit" class="min-w-0">
               <UInput
                 v-model="form.unit"
                 :disabled="modalMode === 'view'"
@@ -591,24 +588,29 @@ async function commitQuantity(row: any) {
             </UFormField>
           </div>
 
-          <div class="flex">
-            <UFormField label="Minimum Stock" class="mb-3 w-full mr-3">
-              <UInput
-                type="number"
-                v-model="form.minimum_stock"
-                :disabled="modalMode === 'view'"
-                class="w-full"
-              />
-            </UFormField>
-          </div>
+          <UFormField label="Minimum Stock" help="Consumables are flagged for restocking at or below this quantity.">
+            <UInput
+              type="number"
+              v-model="form.minimum_stock"
+              :disabled="modalMode === 'view'"
+              class="w-full"
+            />
+          </UFormField>
 
-          <UFormField label="Status" class="mb-3">
+          <InventoryEditStatus
+            v-if="modalMode === 'edit'"
+            v-model="form.status"
+            :current-status="editingItem?.status"
+          />
+          <UFormField v-else-if="modalMode === 'create'" label="Status">
             <USelect
               v-model="form.status"
-              :items="modalMode === 'create' ? createStatusOptions : statusOptions"
+              :items="createStatusOptions"
               class="w-full"
-              :disabled="modalMode === 'view'"
             />
+          </UFormField>
+          <UFormField v-else label="Status">
+            <UInput :model-value="form.status?.replaceAll('_', ' ')" class="w-full capitalize" disabled />
           </UFormField>
         </div>
       </template>

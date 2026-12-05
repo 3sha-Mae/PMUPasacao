@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -25,6 +27,12 @@ class Transaction extends Model
         'total_amount' => 'decimal:2',
         'transaction_date' => 'date',
     ];
+
+    #[Scope]
+    protected function completed(Builder $query): void
+    {
+        $query->where('status', 'completed');
+    }
 
     public function stakeholder(): BelongsTo
     {

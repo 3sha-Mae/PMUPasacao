@@ -55,6 +55,12 @@ python src/web.py
 
 ## Routes
 
+### Revenue and operating expenses
+
+- GET /api/v1/revenue/summary requires `view reports` and accepts optional `year` and `month` filters. It totals completed transactions and reports profit only when the selected months have confirmed expense totals.
+- PUT /api/v1/revenue/expenses accepts `year`, `month`, and the confirmed monthly operating expense `amount` in PHP. It requires the `edit settings` permission. Submitting the same month replaces its total. Submit zero only when the month was confirmed to have no expenses.
+- Inventory Planning shows actual revenue beside projected revenue and displays variance when the forecast covers the same elapsed dates. Stock recommendations use inventory levels and recorded stock usage. Expense entry currently uses the API.
+
 ### Forecasting
 - GET /api/v1/forecasts - List all forecasts
 - GET /api/v1/forecasts/model/arima - List ARIMA forecasts

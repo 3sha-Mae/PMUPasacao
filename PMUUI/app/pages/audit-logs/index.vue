@@ -144,7 +144,7 @@ const columns: TableColumn<any>[] = [
   //           h(
   //             "div",
   //             {
-  //               class: "whitespace-pre-wrap max-w-md p-3 text-sm",
+  //               class: "whitespace-pre-wrap max-w-md p-4 text-sm",
   //             },
   //             val,
   //           ),
@@ -176,7 +176,7 @@ const columns: TableColumn<any>[] = [
   //           h(
   //             "div",
   //             {
-  //               class: "whitespace-pre-wrap max-w-md p-3 text-sm",
+  //               class: "whitespace-pre-wrap max-w-md p-4 text-sm",
   //             },
   //             val,
   //           ),
@@ -193,23 +193,23 @@ const columns: TableColumn<any>[] = [
 </script>
 
 <template>
-  <div class="p-6 space-y-5">
+  <div class="pmu-page">
     <div>
       <!-- <h1 class="text-2xl font-bold">Audit Logs</h1> -->
-      <p class="text-slate-500 mt-1">
+      <p class="text-sm text-pretty text-muted">
         View a history of all changes made in the system. Each entry shows who
         made a change, what was changed, and when it happened.
       </p>
     </div>
 
-    <div v-if="loading" class="flex items-center justify-center py-20">
+    <div v-if="loading" class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
 
     <div v-else>
-      <UTable :data="data" :columns="columns" :loading="loading" />
+      <UTable class="pmu-data-table" :data="data" :columns="columns" :loading="loading" />
 
-      <div class="flex items-center justify-between mt-4">
+      <div class="pmu-pagination mt-4">
         <div class="flex items-center gap-2">
           <span class="text-sm text-slate-500">Rows per page:</span>
           <USelect

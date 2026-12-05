@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { TableColumn } from "@nuxt/ui";
+import { getPaginationRowModel } from "@tanstack/vue-table";
 import { useForecast } from "~/composables/useForecast";
 import { useRouteRefresh } from "~/composables/useRouteRefresh";
-import { computed, onMounted, ref } from "vue";
-import { getPaginationRowModel } from "@tanstack/vue-table";
 import { useTablePagination } from "~/composables/useTablePagination";
+import { computed, onMounted, ref, watch } from "vue";
+import { summarizeMonthlyForecasts } from "~/utils/monthlyRevenueRecommendations";
 import Loading from "~/components/Loading.vue";
 
 definePageMeta({
@@ -24,10 +25,8 @@ const {
   modalMode,
   saving,
   viewing,
-  reset,
   submit,
   remove,
-  openCreate,
   openView,
   openEdit,
   currency,
@@ -46,187 +45,99 @@ onMounted(() => {
   registerRefresh(load);
 });
 
-const model = "sarima";
 const modelLabel = "SARIMA";
-
-// Year and month selection controls, defaulting to the current month
-const selectedYear = ref(new Date().getFullYear());
-const selectedMonth = ref(new Date().getMonth()); // null = all months, 0-11 = specific month
-
-const monthNames = [
-  "All Months",
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
-
-// Forecasts for this model only
-const filteredForecasts = computed(() =>
-  forecasts.value.filter((f: any) => {
-    const mv = (f.model_version || "").toLowerCase();
-    const slug = model.replace(/_/g, "-");
-    return mv.includes(slug) || mv.includes(model);
-  }),
+const manilaDate = new Intl.DateTimeFormat("en-PH", {
+  timeZone: "Asia/Manila",
+  year: "numeric",
+  month: "numeric",
+}).formatToParts(new Date());
+const currentYear = Number(manilaDate.find((part) => part.type === "year")?.value);
+const currentMonth = Number(manilaDate.find((part) => part.type === "month")?.value) - 1;
+const selectedYear = ref(currentYear);
+const selectedMonth = ref<number | "all">(currentMonth);
+const monthFormatter = new Intl.DateTimeFormat("en-PH", { month: "long", timeZone: "UTC" });
+const monthNames = Array.from({ length: 12 }, (_, index) =>
+  monthFormatter.format(new Date(Date.UTC(2000, index, 1))),
 );
 
-// Available years from forecast data
 const availableYears = computed(() =>
-  [
-    ...new Set(
-      filteredForecasts.value
-        .map((f: any) => new Date(f.forecast_date))
-        .filter((d) => !isNaN(d.getTime()))
-        .map((d) => d.getFullYear()),
-    ),
-  ].sort(),
+  [...new Set([
+    currentYear,
+    currentYear + 1,
+    ...forecasts.value.map((forecast) => Number(forecast.forecast_date?.slice(0, 4)))
+      .filter((year) => Number.isInteger(year) && year >= 1900 && year <= 9999),
+  ])].sort((a, b) => a - b),
 );
 
-// Forecasts for the selected year (and optionally month)
+const yearForecasts = computed(() =>
+  forecasts.value.filter((forecast) => forecast.forecast_date?.startsWith(`${selectedYear.value}-`)),
+);
 const selectedForecasts = computed(() =>
-  filteredForecasts.value.filter((f: any) => {
-    const d = new Date(f.forecast_date);
-    if (isNaN(d.getTime())) return false;
-    if (d.getFullYear() !== selectedYear.value) return false;
-    return selectedMonth.value === null || d.getMonth() === selectedMonth.value;
-  }),
+  selectedMonth.value === "all"
+    ? yearForecasts.value
+    : yearForecasts.value.filter((forecast) =>
+      Number(forecast.forecast_date.slice(5, 7)) === Number(selectedMonth.value) + 1),
 );
-
-// Group by month when showing all months
-const monthlyAggregates = computed(() => {
-  if (selectedMonth.value !== null) return [];
-
-  const months = Array.from({ length: 12 }, (_, i) => ({
-    month: i,
-    monthName: monthNames[i + 1], // +1 because index 0 is "All Months"
-    totalRevenue: 0,
-    count: 0,
-    latestModel: "-",
-  }));
-
-  for (const f of selectedForecasts.value) {
-    const m = months[new Date(f.forecast_date).getMonth()]!; // getMonth() is 0-11
-    m.totalRevenue += Number(f.predicted_revenue ?? 0);
-    m.count += 1;
-    m.latestModel = f.model_version ?? "-";
+const monthlyForecasts = computed(() =>
+  summarizeMonthlyForecasts(selectedYear.value, yearForecasts.value),
+);
+const selectedMonthlyForecast = computed(() =>
+  selectedMonth.value === "all" ? null : monthlyForecasts.value[selectedMonth.value] ?? null,
+);
+const monthsWithData = computed(() => monthlyForecasts.value.filter((month) => month.count > 0));
+const projectedRevenue = computed(() => {
+  if (selectedMonth.value !== "all") {
+    return selectedMonthlyForecast.value?.totalRevenue ?? null;
   }
-
-  return months.filter((m) => m.count > 0); // Only include months with data
+  if (!monthsWithData.value.length) return null;
+  return monthsWithData.value.reduce((total, month) => total + (month.totalRevenue ?? 0), 0);
 });
-
-// What to show in the table
-const displayData = computed(() =>
-  selectedMonth.value === null
-    ? monthlyAggregates.value
-    : selectedForecasts.value,
-);
-
-const isDecemberForecast = computed(() => {
-  const now = new Date();
-  let nextMonth = now.getMonth() + 1;
-  if (nextMonth > 11) nextMonth = 0;
-  return nextMonth === 11;
-});
-
-// Both views cover the same rows, so the total is identical either way
-const totalRevenue = computed(() =>
-  selectedForecasts.value.reduce(
-    (sum, f) => sum + Number(f.predicted_revenue ?? 0),
-    0,
-  ),
-);
-
-const periods = computed(() => displayData.value.length);
-const latestModel = computed(
-  () => selectedForecasts.value[0]?.model_version ?? "-",
-);
-
-// Table columns based on what's being displayed
-const getTableColumns = computed(() =>
-  selectedMonth.value === null
-    ? [
-        { header: "Month", accessorKey: "monthName" },
-        {
-          header: "Total Revenue",
-          accessorKey: "totalRevenue",
-          cell: ({ row }) => {
-            const value = row.getValue("totalRevenue") as number;
-            return `₱${value.toFixed(2)}`;
-          },
-        },
-        { header: "Days with Data", accessorKey: "count" },
-        // { header: 'Latest Model', accessorKey: 'latestModel' }
-      ]
-    : columns,
-);
-
-const {
-  page,
-  pageSize,
-  pageSizeNumber,
-  goToPageInput,
-  tablePagination,
-  totalPages,
-  handleGoToPage,
-} = useTablePagination(() => displayData.value.length);
-
+const monthlyColumns: TableColumn<(typeof monthsWithData.value)[number]>[] = [
+  { header: "Month", accessorKey: "month", cell: ({ row }) => monthNames[row.original.month] },
+  {
+    header: "Total Revenue",
+    accessorKey: "totalRevenue",
+    meta: { class: { th: "text-right", td: "text-right tabular-nums" } },
+    cell: ({ row }) => currency(row.original.totalRevenue ?? 0),
+  },
+  { header: "Days with Data", accessorKey: "count" },
+];
+const { page, pageSize, pageSizeNumber, tablePagination, goToPageInput, totalPages, handleGoToPage }
+  = useTablePagination(() => selectedForecasts.value.length);
 const paginationOptions = { getPaginationRowModel: getPaginationRowModel() };
-
-const UBadge = resolveComponent("UBadge");
+watch([selectedYear, selectedMonth], () => { page.value = 1; });
 </script>
 
 <template>
-  <div class="p-6 space-y-6">
-    <div class="flex items-center justify-between">
-      <div>
-        <!-- <h1 class="text-2xl font-bold">{{ modelLabel }}</h1> -->
-        <p class="text-slate-500">Revenue projection using SARIMA model.</p>
-      </div>
-      <div class="flex items-center space-x-4">
-        <label class="text-xs text-gray-500">Year:</label>
-        <select
-          v-model="selectedYear"
-          class="border border-gray-300 rounded px-2 py-1 text-sm w-24"
-        >
-          <option v-for="year in availableYears" :key="year" :value="year">
-            {{ year }}
-          </option>
-        </select>
-        <div class="flex items-center space-x-2">
-          <label class="text-xs text-gray-500">Month:</label>
+  <div class="pmu-page">
+    <div class="pmu-toolbar">
+      <p class="text-sm text-muted">Revenue projection using the SARIMA model.</p>
+      <div class="flex flex-wrap items-end gap-4">
+        <div class="grid gap-2 text-sm font-medium">
+          <label for="forecast-year">Year</label>
           <select
-            v-model="selectedMonth"
-            class="border border-gray-300 rounded px-2 py-1 text-sm w-28"
+            id="forecast-year"
+            v-model="selectedYear"
+            class="rounded-md border border-default bg-default px-4 py-2 text-highlighted"
           >
-            <option
-              v-for="(month, index) in monthNames"
-              :key="index"
-              :value="index === 0 ? null : index - 1"
-            >
-              {{ month }}
-            </option>
+            <option v-for="year in availableYears" :key="year" :value="year">{{ year }}</option>
+          </select>
+        </div>
+        <div class="grid gap-2 text-sm font-medium">
+          <label for="forecast-month">Month</label>
+          <select
+            id="forecast-month"
+            v-model="selectedMonth"
+            class="rounded-md border border-default bg-default px-4 py-2 text-highlighted"
+          >
+            <option value="all">All Months</option>
+            <option v-for="(month, index) in monthNames" :key="month" :value="index">{{ month }}</option>
           </select>
         </div>
       </div>
     </div>
 
-    <UAlert v-if="modelError" type="error" :title="modelError" class="mb-4" />
-
-    <UAlert v-if="isDecemberForecast" type="info" class="mb-4">
-      <template #icon>
-        <UIcon name="i-lucide-calendar" class="w-5 h-5" />
-      </template>
-      By December 1st, the model will train and forecast for the next year
-      (January).
-    </UAlert>
+    <UAlert v-if="modelError" color="error" :title="modelError" />
 
     <UModal v-model:open="showProgressModal" :dismissible="false">
       <template #header>
@@ -236,7 +147,7 @@ const UBadge = resolveComponent("UBadge");
         </div>
       </template>
       <template #body>
-        <div class="space-y-3">
+        <div class="space-y-4">
           <div
             v-if="modelLoading"
             class="flex items-center gap-2 text-sm text-slate-500"
@@ -255,12 +166,12 @@ const UBadge = resolveComponent("UBadge");
               <UIcon
                 v-if="index < progressSteps.length - 1 || !modelLoading"
                 name="i-lucide-check"
-                class="w-4 h-4 text-green-500 mt-0.5"
+                class="w-4 h-4 text-green-500 mt-1"
               />
               <UIcon
                 v-else
                 name="i-lucide-loader"
-                class="w-4 h-4 text-primary mt-0.5 animate-spin"
+                class="w-4 h-4 text-primary mt-1 animate-spin"
               />
               <span>{{ step }}</span>
             </li>
@@ -344,90 +255,98 @@ const UBadge = resolveComponent("UBadge");
       </template>
     </UModal>
 
-    <div v-if="loading" class="flex items-center justify-center py-20">
+    <div v-if="loading" class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
-    <div v-else>
-      <div class="grid gap-6 sm:grid-cols-3">
+    <div v-else class="pmu-page">
+      <div class="grid gap-4 sm:grid-cols-2">
         <UCard>
-          <template #header> Projected Revenue </template>
-          <p class="text-2xl font-bold text-primary">
-            {{ currency(totalRevenue) }}
+          <template #header>Projected Revenue</template>
+          <p class="text-2xl font-semibold text-highlighted">
+            {{ projectedRevenue === null ? "Unavailable" : currency(projectedRevenue) }}
           </p>
         </UCard>
         <UCard>
-          <template #header>
-            {{
-              selectedMonth === null ? "Months with Data" : "Forecast Periods"
-            }}
-          </template>
-          <p class="text-2xl font-bold text-primary">{{ periods }}</p>
-        </UCard>
-        <UCard>
-          <template #header> Latest Model </template>
-          <p class="text-2xl font-bold text-primary">{{ latestModel }}</p>
+          <template #header>{{ selectedMonth === "all" ? "Months with Data" : "Forecast Periods" }}</template>
+          <p class="text-2xl font-semibold text-highlighted">
+            {{ selectedMonth === "all" ? monthsWithData.length : selectedMonthlyForecast?.count ?? 0 }}
+          </p>
+          <p v-if="selectedMonthlyForecast" class="text-sm text-muted">
+            Of {{ selectedMonthlyForecast.daysInMonth }} days in the selected month
+          </p>
         </UCard>
       </div>
 
-      <UTable
-        :data="displayData"
-        :columns="getTableColumns"
-        :pagination-options="paginationOptions"
-        v-model:pagination="tablePagination"
-        :loading="loading"
-      >
-        <template #action-cell="{ row }">
-          <UButton
-            v-if="can('view forecasts')"
-            size="xs"
-            color="info"
-            variant="ghost"
-            @click="openView(row.original)"
-            icon="i-lucide-eye"
-            class="me-2"
-          ></UButton>
-          <UButton
-            v-if="can('edit forecasts')"
-            size="xs"
-            @click="openEdit(row.original)"
-            icon="i-lucide-edit"
-            class="me-2"
-          ></UButton>
-          <UButton
-            v-if="can('delete forecasts')"
-            size="xs"
-            color="error"
-            variant="ghost"
-            @click="remove(row.original)"
-            icon="i-lucide-trash"
-          ></UButton>
-        </template>
-      </UTable>
-
-      <div class="flex items-center justify-between mt-4">
-        <div class="flex items-center gap-2">
-          <span class="text-sm text-slate-500">Rows per page:</span>
-          <USelect :v-model="20" :items="[5, 10, 20, 30, 50]" class="w-20" />
-        </div>
-        <div class="flex items-center gap-2">
-          <span class="text-sm text-slate-500">Go to page:</span>
-          <UInput
-            v-model="goToPageInput"
-            type="number"
-            :min="1"
-            :max="totalPages"
-            class="w-16"
-            @keyup.enter="handleGoToPage"
-          />
-          <UButton size="sm" @click="handleGoToPage">Go</UButton>
-        </div>
-        <UPagination
-          v-if="selectedMonth !== null"
-          :total="displayData.length"
-          v-model:page="page"
-          :items-per-page="pageSizeNumber"
+      <template v-if="selectedMonth === 'all'">
+        <UTable
+          class="pmu-data-table"
+          :data="monthsWithData"
+          :columns="monthlyColumns"
+          empty="No forecast data for this year."
         />
-      </div>
+      </template>
+      <template v-else>
+        <h3 class="font-semibold text-highlighted">Daily forecast details</h3>
+
+        <UTable
+          class="pmu-data-table"
+          :data="selectedForecasts"
+          :columns="columns"
+          :pagination="tablePagination"
+          :pagination-options="paginationOptions"
+          empty="No daily predictions for this month."
+        >
+          <template #action-cell="{ row }">
+            <UButton
+              v-if="can('view forecasts')"
+              size="xs"
+              color="info"
+              variant="ghost"
+              @click="openView(row.original)"
+              icon="i-lucide-eye"
+              aria-label="View forecast"
+              class="me-2"
+            ></UButton>
+            <UButton
+              v-if="can('edit forecasts')"
+              size="xs"
+              @click="openEdit(row.original)"
+              icon="i-lucide-edit"
+              aria-label="Edit forecast"
+              class="me-2"
+            ></UButton>
+            <UButton
+              v-if="can('delete forecasts')"
+              size="xs"
+              color="error"
+              variant="ghost"
+              @click="remove(row.original)"
+              icon="i-lucide-trash"
+              aria-label="Delete forecast"
+            ></UButton>
+          </template>
+        </UTable>
+
+        <div v-if="selectedForecasts.length" class="pmu-pagination">
+          <label class="flex items-center gap-2 text-sm text-muted" for="forecast-page-size">
+            Rows per page
+            <select id="forecast-page-size" v-model="pageSize" class="rounded-md border border-default bg-default p-2 text-highlighted">
+              <option v-for="size in [5, 10, 20, 30, 50]" :key="size" :value="size">{{ size }}</option>
+            </select>
+          </label>
+          <form class="flex items-center gap-2 text-sm text-muted" @submit.prevent="handleGoToPage">
+            <label for="forecast-page">Go to page</label>
+            <UInput id="forecast-page" v-model="goToPageInput" type="number" :min="1" :max="totalPages" class="w-16" />
+            <UButton type="submit" size="sm">Go</UButton>
+          </form>
+          <UPagination
+            v-if="totalPages > 1"
+            v-model:page="page"
+            :total="selectedForecasts.length"
+            :items-per-page="pageSizeNumber"
+          />
+        </div>
+      </template>
     </div>
   </div>
 </template>

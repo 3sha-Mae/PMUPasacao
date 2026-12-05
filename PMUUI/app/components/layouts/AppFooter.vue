@@ -1,6 +1,6 @@
 <template>
   <footer
-    class="border-t bg-white px-8 py-4 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
+    class="shrink-0 border-t border-default bg-white px-4 py-2 text-center text-xs text-muted dark:bg-slate-800 sm:py-4 sm:text-sm"
   >
     © {{ new Date().getFullYear() }}
 

@@ -170,6 +170,14 @@ def test_weather_manager_neutral():
     print("PASS: test_weather_manager_neutral")
 
 
+def test_weather_manager_caps_live_weather_for_long_forecasts():
+    manager = WeatherManager()
+    with patch.object(manager, "fetch_openweather", return_value={}) as fetch:
+        weather = manager.get_forecast_weather(date(2026, 1, 1), 730)
+    fetch.assert_called_once_with(7)
+    assert len(weather) == 730
+
+
 def test_weather_manager_no_client():
     wm = WeatherManager(client=None)
     wm.load_historical(days=730)
@@ -397,6 +405,7 @@ def run_all_tests():
         test_linear_regression_model,
         test_forecaster,
         test_weather_manager_neutral,
+        test_weather_manager_caps_live_weather_for_long_forecasts,
         test_weather_manager_no_client,
         test_forecast_result,
         test_weather_manager_backfill,

@@ -35,8 +35,8 @@ function save() {
 </script>
 
 <template>
-  <div class="p-6 max-w-xl">
-    <h1 class="text-2xl font-bold mb-5">Edit Status #{{ id }}</h1>
+  <div class="max-w-xl">
+    <h1 class="text-2xl font-bold mb-8">Edit Status #{{ id }}</h1>
 
     <UForm :state="form" @submit="save">
       <UFormField label="Name">

@@ -3,6 +3,7 @@ import { apiFetch } from "~/composables/useApiFetch";
 import { onMounted, watch, ref } from "vue";
 import { useRouter } from "vue-router";
 import { useToast } from "#imports";
+import { unwrapTransaction, useTransactionFeedback, type TransactionResponse } from "~/composables/useTransactionFeedback";
 import type { SelectItem } from "@nuxt/ui";
 
 definePageMeta({
@@ -10,6 +11,7 @@ definePageMeta({
 });
 
 const toast = useToast();
+const notifyTransactionSaved = useTransactionFeedback();
 const router = useRouter();
 
 const stakeholders = ref([]);
@@ -30,6 +32,7 @@ const form = reactive({
     },
   ],
   transaction_date: "",
+  or_number: "",
   status: "pending",
 });
 
@@ -102,6 +105,11 @@ function calculateTotal() {
 }
 
 async function save() {
+  if (saving.value) return;
+  if (!/^\d{7}$/.test(form.or_number)) {
+    toast.add({ title: "Check the OR number", description: "Enter the 7-digit number from the official receipt.", color: "error" });
+    return;
+  }
   saving.value = true;
   try {
     const items = form.items.map((item) => ({
@@ -114,24 +122,21 @@ async function save() {
     const payload = {
       stakeholder_id: form.stakeholder_id,
       transaction_date: form.transaction_date,
+      or_number: form.or_number,
       status: form.status,
       remarks: "",
       total_amount: calculateTotal(),
       items: items,
     };
 
-    await apiFetch("/v1/transactions", {
+    const response = await apiFetch<TransactionResponse>("/v1/transactions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
       parseJson: true,
     });
 
-    toast.add({
-      title: "Transaction created",
-      description: "The transaction was saved successfully.",
-      color: "success",
-    });
+    notifyTransactionSaved(unwrapTransaction(response as TransactionResponse), false);
     router.push("/transactions");
   } catch (e: any) {
     toast.add({
@@ -161,11 +166,11 @@ const items = ref<SelectItem[]>([
 </script>
 
 <template>
-  <div class="p-6 max-w-3xl">
-    <h1 class="text-2xl font-bold mb-5">Create Transaction</h1>
+  <div class="max-w-3xl">
+    <h1 class="text-2xl font-bold mb-8">Create Transaction</h1>
 
     <UForm @submit="save">
-      <UFormField label="Stakeholder" class="mb-3">
+      <UFormField label="Stakeholder" class="mb-4">
         <USelect
           class="w-full"
           v-model="form.stakeholder_id"
@@ -180,13 +185,13 @@ const items = ref<SelectItem[]>([
         <div
           v-for="(item, index) in form.items"
           :key="index"
-          class="flex gap-2 mb-2 items-end"
+          class="pmu-transaction-item"
         >
           <USelect
             v-model="item.fee_type_id"
             :items="feeTypes.map((f) => ({ label: f.fee_name, value: f.id }))"
             placeholder="Fee Type"
-            class="w-[50%]"
+            class="min-w-0 w-full"
             @update:open="(isOpen: boolean) => isOpen && loadFeeTypes()"
             :loading="feeTypesLoading"
           />
@@ -194,16 +199,16 @@ const items = ref<SelectItem[]>([
             v-model="item.quantity"
             :min="1"
             placeholder="Qty"
-            class="w-[20%]"
+            class="min-w-0 w-full"
           />
           <UInputNumber
             v-model="item.unit_price"
             :step="0.01"
             :min="0"
             placeholder="Unit Price"
-            class="w-[20%]"
+            class="min-w-0 w-full"
           />
-          <span class="w-auto font-mono text-right text-primary">
+          <span class="min-w-0 font-mono text-right text-primary">
             {{ formatCurrency(calculateSubtotal(item)) }}
           </span>
           <UButton
@@ -226,18 +231,21 @@ const items = ref<SelectItem[]>([
         </UButton>
       </UFormField>
 
-      <UFormField label="Total Amount" class="mb-3">
+      <UFormField label="Total Amount" class="mb-4">
         <span class="text-2xl font-bold text-success">
           {{ formatCurrency(calculateTotal()) }}
         </span>
       </UFormField>
 
-      <div class="flex flex-row">
-        <UFormField label="Date" class="mb-3 me-3 w-full">
+      <div class="mb-4 grid gap-4 sm:grid-cols-2">
+        <UFormField label="OR Number" required class="min-w-0">
+          <UInput v-model="form.or_number" type="text" inputmode="numeric" maxlength="7" pattern="[0-9]{7}" required class="w-full" />
+        </UFormField>
+        <UFormField label="Date" class="min-w-0">
           <UInput type="date" v-model="form.transaction_date" class="w-full"/>
         </UFormField>
 
-        <UFormField label="Status" class="mb-3 w-full">
+        <UFormField label="Status" class="min-w-0">
           <USelect v-model="form.status" :items="items"  class="w-full"/>
         </UFormField>
       </div>
