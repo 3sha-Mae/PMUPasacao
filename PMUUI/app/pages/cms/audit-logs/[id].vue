@@ -57,24 +57,24 @@ function diffFields(oldVals: any, newVals: any): string[] {
 </script>
 
 <template>
-  <div class="p-6 space-y-5">
+  <div class="pmu-page">
     <div class="flex items-center gap-4">
       <UButton variant="ghost" icon="i-lucide-arrow-left" to="/cms/audit-logs" />
       <h1 class="text-2xl font-bold">Audit Log Details</h1>
     </div>
 
-    <div v-if="loading" class="flex items-center justify-center py-20">
+    <div v-if="loading" class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
 
-    <div v-else-if="!log" class="text-center text-slate-500 py-10">
+    <div v-else-if="!log" class="text-center text-slate-500 py-12">
       Audit log not found.
     </div>
 
-    <div v-else class="space-y-5">
+    <div v-else class="space-y-6">
       <UCard>
         <template #header>
-          <div class="flex items-center gap-3">
+          <div class="flex items-center gap-4">
             <UBadge :color="actionColor[log.action] ?? 'neutral'" variant="subtle" class="capitalize">
               {{ log.action }}
             </UBadge>
@@ -95,7 +95,7 @@ function diffFields(oldVals: any, newVals: any): string[] {
         </div>
       </UCard>
 
-      <div v-if="log.old_values || log.new_values" class="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div v-if="log.old_values || log.new_values" class="grid grid-cols-1 md:grid-cols-2 gap-6">
         <UCard v-if="log.old_values">
           <template #header>
             <h2 class="font-semibold text-error">Old Values</h2>
@@ -119,15 +119,15 @@ function diffFields(oldVals: any, newVals: any): string[] {
           <div v-if="diffFields(log.old_values, log.new_values).length === 0" class="text-slate-500">
             No fields changed.
           </div>
-          <div v-else class="space-y-3">
-            <div v-for="field in diffFields(log.old_values, log.new_values)" :key="field" class="border-b last:border-0 pb-3 last:pb-0">
+          <div v-else class="space-y-4">
+            <div v-for="field in diffFields(log.old_values, log.new_values)" :key="field" class="border-b last:border-0 pb-4 last:pb-0">
               <p class="font-medium text-sm mb-1">{{ field }}</p>
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div class="bg-slate-50 dark:bg-slate-800 rounded p-3">
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="bg-slate-50 dark:bg-slate-800 rounded p-4">
                   <p class="text-xs text-slate-500 mb-1">Old</p>
                   <p class="text-sm font-mono">{{ log.old_values[field] ?? 'null' }}</p>
                 </div>
-                <div class="bg-slate-50 dark:bg-slate-800 rounded p-3">
+                <div class="bg-slate-50 dark:bg-slate-800 rounded p-4">
                   <p class="text-xs text-slate-500 mb-1">New</p>
                   <p class="text-sm font-mono">{{ log.new_values[field] ?? 'null' }}</p>
                 </div>

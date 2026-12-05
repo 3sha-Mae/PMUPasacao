@@ -15,7 +15,7 @@ return Application::configure(basePath: dirname(__DIR__))
         api: __DIR__.'/../routes/api.php',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
-        apiPrefix: "",
+        apiPrefix: getenv('PMU_API_PREFIX') ?: '',
     )
     ->withCommands([
         SyncRevenueHistories::class,
@@ -27,9 +27,10 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->append(HandleCors::class);
+        $middleware->redirectGuestsTo(fn (Request $request) => $request->is('api/*', 'v1/*') ? null : '/');
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
-            fn (Request $request) => $request->is('api/*'),
+            fn (Request $request) => $request->expectsJson() || $request->is('api/*', 'v1/*'),
         );
     })->create();

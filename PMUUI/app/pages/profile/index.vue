@@ -215,13 +215,13 @@ async function handleProfilePictureUpload() {
 </script>
 
 <template>
-    <div class="p-6 max-w-2xl space-y-6">
+    <div class="pmu-page max-w-2xl">
         <div>
             <!-- <h1 class="text-2xl font-bold">Profile</h1> -->
             <p class="text-slate-500">Manage your personal information.</p>
         </div>
 
-        <div v-if="fetching" class="flex items-center justify-center py-20">
+        <div v-if="fetching" class="flex items-center justify-center py-12">
             <Loading size="48" color="#3b82f6" />
         </div>
 

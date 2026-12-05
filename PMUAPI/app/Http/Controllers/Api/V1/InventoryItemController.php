@@ -8,6 +8,8 @@ use App\Models\InventoryItem;
 use App\Models\InventoryLog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class InventoryItemController extends Controller
 {
@@ -26,7 +28,7 @@ class InventoryItemController extends Controller
         }
 
         if ($status = request('status')) {
-            $query->where('status', $status);
+            $query->withStockStatus($status);
         }
 
         if (request()->has('page')) {
@@ -78,15 +80,16 @@ class InventoryItemController extends Controller
             'average_daily_usage' => 'nullable|numeric|min:0',
         ]);
 
-        $data['minimum_stock'] = $this->calculateMinStock($data, $item);
+        return DB::transaction(function () use ($item, $data) {
+            $item = InventoryItem::query()->lockForUpdate()->findOrFail($item->id);
+            $data['minimum_stock'] = $this->calculateMinStock($data, $item);
+            $fields = ['item_name', 'category', 'category_type', 'quantity', 'unit', 'status', 'minimum_stock', 'reorder_quantity', 'average_daily_usage'];
+            $oldValues = $this->modelToArray($item, $fields);
+            $item->update($data);
+            $this->logAudit('update', 'inventory_items', $item->id, $oldValues, $this->modelToArray($item, $fields));
 
-        $oldValues = $this->modelToArray($item, ['item_name', 'category', 'category_type', 'quantity', 'unit', 'status', 'minimum_stock', 'reorder_quantity', 'average_daily_usage']);
-
-        $item->update($data);
-
-        $this->logAudit('update', 'inventory_items', $item->id, $oldValues, $this->modelToArray($item, ['item_name', 'category', 'category_type', 'quantity', 'unit', 'status', 'minimum_stock', 'reorder_quantity', 'average_daily_usage']));
-
-        return new InventoryItemResource($item);
+            return new InventoryItemResource($item);
+        });
     }
 
     public function destroy(InventoryItem $item)
@@ -100,6 +103,13 @@ class InventoryItemController extends Controller
 
     private function calculateMinStock(array $data, ?InventoryItem $existing = null): int
     {
+        if (isset($data['minimum_stock'])) {
+            return (int) $data['minimum_stock'];
+        }
+        if ($existing && !isset($data['average_daily_usage'])) {
+            return (int) $existing->minimum_stock;
+        }
+
         $leadTimeDays = 7;
         $safetyStock = 5;
 
@@ -134,26 +144,22 @@ class InventoryItemController extends Controller
             'minimum_stock' => 'nullable|integer|min:0',
         ]);
 
-        $item->increment('quantity', $data['quantity']);
-        $item->update(['status' => $item->quantity > 0 ? 'available' : $item->status]);
+        return DB::transaction(function () use ($item, $data) {
+            $item = InventoryItem::query()->lockForUpdate()->findOrFail($item->id);
+            $item->update([
+                'quantity' => $item->quantity + $data['quantity'],
+                'status' => in_array($item->status, ['inactive', 'damaged'], true) ? $item->status : 'available',
+                'minimum_stock' => $data['minimum_stock'] ?? $item->minimum_stock,
+            ]);
+            InventoryLog::create([
+                'inventory_item_id' => $item->id,
+                'action' => 'add',
+                'quantity_changed' => $data['quantity'],
+                'user_id' => Auth::id(),
+            ]);
 
-        if (isset($data['minimum_stock'])) {
-            $item->update(['minimum_stock' => $data['minimum_stock']]);
-        } else {
-            $item->update(['minimum_stock' => $this->calculateMinStock([
-                'average_daily_usage' => $item->average_daily_usage,
-                'minimum_stock' => $item->minimum_stock,
-            ], $item)]);
-        }
-
-        InventoryLog::create([
-            'inventory_item_id' => $item->id,
-            'action' => 'add',
-            'quantity_changed' => $data['quantity'],
-            'user_id' => Auth::id(),
-        ]);
-
-        return new InventoryItemResource($item);
+            return new InventoryItemResource($item);
+        });
     }
 
     public function deductStock(Request $request, InventoryItem $item)
@@ -162,30 +168,32 @@ class InventoryItemController extends Controller
             'quantity' => 'required|integer|min:1',
             'note' => 'nullable|string',
             'minimum_stock' => 'nullable|integer|min:0',
+            'deduction_reason' => 'nullable|in:operations,damage,adjustment',
         ]);
 
-        $item->decrement('quantity', $data['quantity']);
+        return DB::transaction(function () use ($item, $data) {
+            $item = InventoryItem::query()->lockForUpdate()->findOrFail($item->id);
+            if ($data['quantity'] > $item->quantity) {
+                throw ValidationException::withMessages(['quantity' => 'Quantity exceeds the stock on hand.']);
+            }
+            $quantity = $item->quantity - $data['quantity'];
+            $item->update([
+                'quantity' => $quantity,
+                'status' => $quantity === 0 && !in_array($item->status, ['inactive', 'damaged'], true)
+                    ? 'out_of_stock'
+                    : $item->status,
+                'minimum_stock' => $data['minimum_stock'] ?? $item->minimum_stock,
+            ]);
+            InventoryLog::create([
+                'inventory_item_id' => $item->id,
+                'action' => 'deduct',
+                'quantity_changed' => -$data['quantity'],
+                'deduction_reason' => $data['deduction_reason'] ?? null,
+                'user_id' => Auth::id(),
+            ]);
 
-        $status = $item->quantity === 0 ? 'out_of_stock' : 'available';
-        $item->update(['status' => $status]);
-
-        if (isset($data['minimum_stock'])) {
-            $item->update(['minimum_stock' => $data['minimum_stock']]);
-        } else {
-            $item->update(['minimum_stock' => $this->calculateMinStock([
-                'average_daily_usage' => $item->average_daily_usage,
-                'minimum_stock' => $item->minimum_stock,
-            ], $item)]);
-        }
-
-        InventoryLog::create([
-            'inventory_item_id' => $item->id,
-            'action' => 'deduct',
-            'quantity_changed' => -$data['quantity'],
-            'user_id' => Auth::id(),
-        ]);
-
-        return new InventoryItemResource($item);
+            return new InventoryItemResource($item);
+        });
     }
 
     public function getPrice(InventoryItem $item)

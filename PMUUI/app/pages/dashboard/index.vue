@@ -2,7 +2,7 @@
 import { apiFetch } from "~/composables/useApiFetch";
 import { useWeatherForecast } from "~/composables/useWeatherForecast";
 import { useRouteRefresh } from "~/composables/useRouteRefresh";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import Loading from "~/components/Loading.vue";
 
 definePageMeta({
@@ -13,11 +13,27 @@ const stats = ref({
   today_revenue: 0,
   monthly_revenue: 0,
   yearly_revenue: 0,
+  revenue_as_of: "",
   transactions_today: 0,
   active_stakeholders: 0,
   low_stock_items: 0,
   latest_weather: null as any,
 });
+
+const statsUnavailable = ref(false);
+let refreshingStats = false;
+let statsTimer: number | undefined;
+const manila = { timeZone: "Asia/Manila" };
+const formatMonth = new Intl.DateTimeFormat("en-PH", { ...manila, month: "long", year: "numeric" });
+const formatYear = new Intl.DateTimeFormat("en-PH", { ...manila, year: "numeric" });
+const formatUpdated = new Intl.DateTimeFormat("en-PH", { ...manila, dateStyle: "medium", timeStyle: "short" });
+const revenueDate = computed(() => stats.value.revenue_as_of ? new Date(stats.value.revenue_as_of) : null);
+const monthRevenueLabel = computed(() =>
+  revenueDate.value ? `This Month’s Revenue (${formatMonth.format(revenueDate.value)})` : "This Month’s Revenue",
+);
+const yearRevenueLabel = computed(() =>
+  revenueDate.value ? `This Year’s Revenue (${formatYear.format(revenueDate.value)})` : "This Year’s Revenue",
+);
 
 const {
   daily: weatherDaily,
@@ -109,10 +125,23 @@ const currentMonthName = computed(() => {
   return monthNames[selectedMonth.value] || "";
 });
 
+async function refreshStats() {
+  if (refreshingStats) return;
+  refreshingStats = true;
+  try {
+    stats.value = (await apiFetch("/v1/dashboard", { parseJson: true })) as typeof stats.value;
+    statsUnavailable.value = false;
+  } catch {
+    statsUnavailable.value = true;
+  } finally {
+    refreshingStats = false;
+  }
+}
+
 async function loadDashboardData() {
   loading.value = true;
   try {
-    stats.value = (await apiFetch("/v1/dashboard", { parseJson: true })) as any;
+    await refreshStats();
     forecastData.value = (await apiFetch("/v1/forecasts/chart", {
       parseJson: true,
     })) as any[];
@@ -123,9 +152,16 @@ async function loadDashboardData() {
   }
 }
 
-onMounted(async () => {
-  await loadDashboardData();
+onMounted(() => {
   registerRefresh(loadDashboardData);
+  void loadDashboardData();
+  window.addEventListener("focus", refreshStats);
+  statsTimer = window.setInterval(refreshStats, 60_000);
+});
+
+onUnmounted(() => {
+  window.removeEventListener("focus", refreshStats);
+  window.clearInterval(statsTimer);
 });
 
 const currency = (v: number) =>
@@ -146,31 +182,29 @@ const isToday = (date: string) => {
 
 <template>
   <div class="space-y-4 w-full">
-    <div v-if="loading" class="flex items-center justify-center py-20">
+    <div v-if="loading" class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
 
     <div v-else>
-      <div class="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
+      <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <!-- Today's Revenue -->
         <DashboardStatCard
           icon="i-lucide-philippine-peso"
           label="Today's Revenue"
-          :value="currency(stats.today_revenue)"
+          :value="revenueDate ? currency(stats.today_revenue) : 'Unavailable'"
           color="text-success"
         />
-        <!-- Monthly Revenue (last month) -->
         <DashboardStatCard
           icon="i-lucide-philippine-peso"
-          label="Monthly Revenue (last month)"
-          :value="currency(stats.monthly_revenue)"
+          :label="monthRevenueLabel"
+          :value="revenueDate ? currency(stats.monthly_revenue) : 'Unavailable'"
           color="text-success"
         />
-        <!-- Yearly Revenue (last year) -->
         <DashboardStatCard
           icon="i-lucide-philippine-peso"
-          label="Yearly Revenue (last year)"
-          :value="currency(stats.yearly_revenue)"
+          :label="yearRevenueLabel"
+          :value="revenueDate ? currency(stats.yearly_revenue) : 'Unavailable'"
           color="text-info"
         />
         <!-- Transactions Today -->
@@ -181,13 +215,17 @@ const isToday = (date: string) => {
           color="text-primary"
         />
       </div>
+      <p class="mt-2 text-sm tabular-nums text-muted">
+        <span v-if="revenueDate">Last updated {{ formatUpdated.format(revenueDate) }} Philippine time.</span>
+        <span v-if="statsUnavailable"> Revenue totals could not be refreshed.</span>
+      </p>
 
       <!-- Revenue Forecast + Weather -->
-      <div class="grid gap-6 xl:grid-cols-3 mt-6">
-        <UCard class="xl:col-span-2">
+      <div class="mt-8 grid gap-4 xl:grid-cols-3">
+        <UCard class="min-w-0 xl:col-span-2">
           <template #header>
             <div
-              class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+              class="pmu-toolbar"
             >
               <!-- Title -->
               <div class="flex items-center gap-2">
@@ -198,14 +236,15 @@ const isToday = (date: string) => {
               </div>
 
               <!-- Filters -->
-              <div class="flex flex-wrap items-center gap-3">
+              <div class="flex flex-wrap items-center gap-4">
                 <!-- Year -->
                 <div class="flex items-center gap-2">
-                  <label class="text-xs text-gray-500">Year:</label>
+                  <label for="dashboard-forecast-year" class="text-xs text-muted">Year:</label>
 
                   <select
+                    id="dashboard-forecast-year"
                     v-model="selectedYear"
-                    class="w-24 rounded border border-gray-300 px-2 py-1 text-sm"
+                    class="min-h-9 w-24 rounded-md border border-default bg-default px-2 text-sm"
                     :disabled="loading"
                   >
                     <option
@@ -220,11 +259,12 @@ const isToday = (date: string) => {
 
                 <!-- Month -->
                 <div class="flex items-center gap-2">
-                  <label class="text-xs text-gray-500">Month:</label>
+                  <label for="dashboard-forecast-month" class="text-xs text-muted">Month:</label>
 
                   <select
+                    id="dashboard-forecast-month"
                     v-model="selectedMonth"
-                    class="w-28 rounded border border-gray-300 px-2 py-1 text-sm"
+                    class="min-h-9 w-24 rounded-md border border-default bg-default px-2 text-sm sm:w-28"
                     :disabled="loading"
                   >
                     <option
@@ -242,12 +282,12 @@ const isToday = (date: string) => {
           <div class="flex gap-2">
             <!-- Y-axis labels -->
             <div
-              class="flex flex-col justify-between h-40 w-20 pr-2 border-r border-gray-300"
+              class="flex h-40 w-20 shrink-0 flex-col justify-between border-r border-default pr-2"
             >
               <span
                 v-for="i in 5"
                 :key="i"
-                class="text-xs text-gray-500 text-right select-none"
+                class="select-none text-right text-xs tabular-nums text-muted"
               >
                 {{ currency(Math.round((maxForecast * (5 - i)) / 4)) }}
               </span>
@@ -255,7 +295,7 @@ const isToday = (date: string) => {
             <!-- Chart bars -->
             <div
               v-if="loading"
-              class="flex-1 flex items-end gap-1 h-auto border-b border-gray-300 pb-1 relative overflow-x-auto min-w-[600px]"
+              class="relative flex min-w-0 flex-1 items-end gap-1 overflow-x-auto border-b border-default pb-1"
             >
               <div
                 v-for="i in 30"
@@ -274,7 +314,10 @@ const isToday = (date: string) => {
             </div>
             <div
               v-else
-              class="flex-1 flex items-end gap-1 h-auto border-b border-gray-300 pb-1 relative overflow-x-auto min-w-[600px]"
+              role="region"
+              aria-label="Daily revenue forecast chart"
+              tabindex="0"
+              class="relative flex min-w-0 flex-1 items-end gap-1 overflow-x-auto border-b border-default pb-1 focus-visible:outline-2 focus-visible:outline-primary"
             >
               <div
                 v-for="(item, i) in selectedMonthForecasts"
@@ -353,7 +396,7 @@ const isToday = (date: string) => {
       </div>
 
       <!-- Bottom -->
-      <div class="grid gap-6 lg:grid-cols-2 mt-6">
+      <div class="mt-8 grid gap-4 xl:grid-cols-2">
         <DashboardRecentTransactions />
         <DashboardInventoryAlert />
       </div>

@@ -68,7 +68,7 @@ const handleSubmit = async () => {
 
 <template>
   <div class="mx-auto w-full max-w-md">
-    <div class="mb-3">
+    <div class="mb-4">
       <UButton icon="i-lucide-arrow-left" class="border border-primary bg-white text-primary" to="/">Back</UButton>
     </div>
 
@@ -78,7 +78,7 @@ const handleSubmit = async () => {
     <UForm @submit.prevent="handleSubmit" class="w-full" :disabled="loading">
       <UFormField label="New Password" class="text-xl">
         <UInput v-model="password" size="xl" placeholder="New Password" color="secondary"
-          :type="showPassword ? 'text' : 'password'" :ui="{ trailing: 'pe-1', base: 'text-lg px-4 py-3' }" class="w-full"
+          :type="showPassword ? 'text' : 'password'" :ui="{ trailing: 'pe-1', base: 'text-lg px-4 py-4' }" class="w-full"
           icon="i-lucide-lock">
           <template #trailing>
             <UButton color="neutral" variant="link" size="sm" :icon="showPassword ? 'i-lucide-eye-off' : 'i-lucide-eye'"
@@ -90,7 +90,7 @@ const handleSubmit = async () => {
 
       <UFormField label="Confirm Password" class="text-xl">
         <UInput v-model="confirmPassword" size="xl" placeholder="Confirm Password" color="secondary"
-          :type="showConfirm ? 'text' : 'password'" :ui="{ trailing: 'pe-1', base: 'text-lg px-4 py-3' }" class="w-full"
+          :type="showConfirm ? 'text' : 'password'" :ui="{ trailing: 'pe-1', base: 'text-lg px-4 py-4' }" class="w-full"
           icon="i-lucide-lock">
           <template #trailing>
             <UButton color="neutral" variant="link" size="sm" :icon="showConfirm ? 'i-lucide-eye-off' : 'i-lucide-eye'"
@@ -101,7 +101,7 @@ const handleSubmit = async () => {
       </UFormField>
 
       <UButton type="submit" block size="xl" variant="outline" color="neutral"
-        class="h-16 rounded-xl text-xl font-semibold mt-5" :loading="loading" :disabled="!passwordsMatch">
+        class="h-16 rounded-xl text-xl font-semibold mt-6" :loading="loading" :disabled="!passwordsMatch">
         Reset Password
       </UButton>
     </UForm>

@@ -5,13 +5,13 @@ import LoginForm from "./LoginForm.vue";
 
 <template>
   <UCard
-    class="flex h-full w-full"
+    class="flex w-full rounded-none"
     :ui="{
-      body: 'flex flex-col h-full p-0',
+      body: 'flex min-w-0 flex-1 flex-col p-0 sm:p-0',
     }"
   >
     <AuthHeader />
-    <div class="flex-1 flex items-center justify-center px-10">
+    <div class="flex flex-1 items-center justify-center px-4 py-6 sm:px-12 sm:py-8">
       <LoginForm />
     </div>
 

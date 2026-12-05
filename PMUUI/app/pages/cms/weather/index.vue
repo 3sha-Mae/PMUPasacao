@@ -182,7 +182,7 @@ const columns: TableColumn<Weather>[] = [
 </script>
 
 <template>
-  <div class="p-6 space-y-5">
+  <div class="pmu-page">
     <div class="flex justify-between">
       <h1 class="text-2xl font-bold">Weather Data</h1>
       <UButton
@@ -194,7 +194,7 @@ const columns: TableColumn<Weather>[] = [
       </UButton>
     </div>
 
-    <div v-if="loading" class="flex items-center justify-center py-20">
+    <div v-if="loading" class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
 
@@ -263,7 +263,7 @@ const columns: TableColumn<Weather>[] = [
       </template>
       <template #body>
         <div class="space-y-4">
-          <UFormField label="Date" class="mb-3">
+          <UFormField label="Date" class="mb-4">
             <UInput
               v-model="form.weather_date"
               type="date"
@@ -272,7 +272,7 @@ const columns: TableColumn<Weather>[] = [
             />
           </UFormField>
           <div class="flex gap-4">
-            <UFormField label="Rainfall (mm)" class="mb-3 w-full">
+            <UFormField label="Rainfall (mm)" class="mb-4 w-full">
               <UInput
                 v-model="form.rainfall_mm"
                 type="number"
@@ -281,7 +281,7 @@ const columns: TableColumn<Weather>[] = [
                 :disabled="viewing"
               />
             </UFormField>
-            <UFormField label="Wind Speed (km/h)" class="mb-3 w-full">
+            <UFormField label="Wind Speed (km/h)" class="mb-4 w-full">
               <UInput
                 v-model="form.wind_speed"
                 type="number"
@@ -291,7 +291,7 @@ const columns: TableColumn<Weather>[] = [
               />
             </UFormField>
           </div>
-          <UFormField label="Temperature (°C)" class="mb-3">
+          <UFormField label="Temperature (°C)" class="mb-4">
             <UInput
               v-model="form.temperature"
               type="number"

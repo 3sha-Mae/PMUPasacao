@@ -90,27 +90,27 @@ async function downloadReport(endpoint: string, type: string, dateMonthYear: str
 </script>
 
 <template>
-  <div class="p-6 space-y-6">
+  <div class="pmu-page">
     <div>
       <!-- <h1 class="text-2xl font-bold">Reports</h1> -->
-      <p class="text-slate-500">Generate and download transaction records reports.</p>
+      <p class="text-sm text-pretty text-muted">Generate and download transaction records reports.</p>
     </div>
 
-    <div v-if="loading" class="flex items-center justify-center py-20">
+    <div v-if="loading" class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
 
-    <div v-else class="grid gap-6 md:grid-cols-3">
+    <div v-else class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
       <!-- Daily -->
       <UCard>
         <template #header>
-          <div class="flex items-center gap-3">
+          <div class="flex items-center gap-4">
             <UIcon name="i-lucide-calendar-1" class="size-6 text-[#2E4C6C]" />
             <h2 class="font-semibold">Daily Report</h2>
           </div>
         </template>
         
-        <div class="space-y-3">
+        <div class="space-y-4">
           <UInput v-model="selectedDate" type="date" class="w-full" />
           <UButton class="w-full" icon="i-lucide-file-text" @click="exportDaily" :loading="isLoading" :disabled="isLoading">
             Export PDF (Detail)
@@ -121,13 +121,13 @@ async function downloadReport(endpoint: string, type: string, dateMonthYear: str
       <!-- Monthly -->
       <UCard>
         <template #header>
-          <div class="flex items-center gap-3">
+          <div class="flex items-center gap-4">
             <UIcon name="i-lucide-calendar-range" class="size-6 text-[#2E4C6C]" />
             <h2 class="font-semibold">Monthly Report</h2>
           </div>
         </template>
         
-        <div class="space-y-3">
+        <div class="space-y-4">
           <UInput v-model="selectedMonth" type="month" class="w-full" />
           <UButton class="w-full" icon="i-lucide-file-text" @click="exportMonthly" :loading="isLoading" :disabled="isLoading">
             Export PDF (Detail)
@@ -138,12 +138,12 @@ async function downloadReport(endpoint: string, type: string, dateMonthYear: str
       <!-- Yearly -->
       <UCard>
         <template #header>
-          <div class="flex items-center gap-3">
+          <div class="flex items-center gap-4">
             <UIcon name="i-lucide-calendars" class="size-6 text-[#2E4C6C]" />
             <h2 class="font-semibold">Yearly Report</h2>
           </div>
         </template>
-        <div class="space-y-3">
+        <div class="space-y-4">
           <UInput v-model="selectedYear" type="number" placeholder="YYYY" class="w-full" />
           <UButton class="w-full" icon="i-lucide-file-text" @click="exportYearly" :loading="isLoading" :disabled="isLoading">
             Export PDF (Detail)

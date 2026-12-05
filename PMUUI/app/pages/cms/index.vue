@@ -18,24 +18,24 @@ const modules = [
 ]
 </script>
 <template>
-  <div class="p-6 space-y-6">
+  <div class="pmu-page">
     <div>
       <!-- <h1 class="text-2xl font-bold">Admin CMS</h1> -->
-      <p class="text-slate-500">Manage all port operation data from one place.</p>
+      <p class="text-sm text-pretty text-muted">Manage all port operation data from one place.</p>
     </div>
 
-    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
       <UCard
         v-for="mod in modules"
         :key="mod.to"
         @click="navigateTo(mod.to)"
-        class="cursor-pointer transition hover:ring-2 hover:ring-primary/50"
+        class="h-full cursor-pointer transition-shadow hover:ring-2 hover:ring-primary/50"
       >
         <div class="flex items-start gap-4">
-          <UIcon :name="mod.icon" class="size-8 mt-1" :class="mod.color" />
+          <UIcon :name="mod.icon" class="size-7 shrink-0" :class="mod.color" />
           <div>
-            <h2 class="font-semibold">{{ mod.title }}</h2>
-            <p class="text-sm text-slate-500 mt-1">{{ mod.description }}</p>
+            <h2 class="text-balance font-semibold">{{ mod.title }}</h2>
+            <p class="mt-1 text-sm text-pretty text-muted">{{ mod.description }}</p>
           </div>
         </div>
       </UCard>

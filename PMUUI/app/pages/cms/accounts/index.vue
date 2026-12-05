@@ -335,8 +335,8 @@ const userStatus = ref<SelectItem[]>([
 </script>
 
 <template>
-  <div class="p-6 space-y-5">
-    <div v-if="loading" class="flex items-center justify-center py-20">
+  <div class="pmu-page">
+    <div v-if="loading" class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
 
@@ -376,12 +376,12 @@ const userStatus = ref<SelectItem[]>([
             </UFormField>
 
 <UFormField label="Permissions">
-                <div class="space-y-3">
-                  <div v-for="group in permissionGroups" :key="group.resource" class="rounded-lg border p-3">
+                <div class="space-y-4">
+                  <div v-for="group in permissionGroups" :key="group.resource" class="rounded-lg border p-4">
                     <p class="mb-2 text-sm font-semibold capitalize">
                       {{ group.resource }}
                     </p>
-                    <div class="flex flex-wrap gap-3">
+                    <div class="flex flex-wrap gap-4">
                       <label v-for="perm in group.permissions" :key="perm.name" class="flex items-center gap-2 cursor-pointer">
                         <input
                           type="checkbox"
@@ -454,20 +454,20 @@ const userStatus = ref<SelectItem[]>([
 
         <template #body>
           <div class="space-y-4">
-            <UFormField label="Name" class="mb-3">
+            <UFormField label="Name" class="mb-4">
               <UInput v-model="userForm.name" class="w-full" placeholder="Enter Name" :disabled="viewingUser" />
             </UFormField>
-            <UFormField label="Email" class="mb-3">
+            <UFormField label="Email" class="mb-4">
               <UInput class="w-full" placeholder="Enter Email" v-model="userForm.email"
                 :disabled="viewingUser || !!editingUser" type="email" />
             </UFormField>
-            <UFormField class="mb-3" :label="editingUser ? 'New Password (leave blank to keep)' : 'Password'
+            <UFormField class="mb-4" :label="editingUser ? 'New Password (leave blank to keep)' : 'Password'
               ">
               <UInput class="w-full" v-model="userForm.password" type="password" :placeholder="editingUser ? 'Leave blank to keep current' : 'Enter password'
                 " :disabled="viewingUser" />
             </UFormField>
             <div class="flex flex-col">
-              <UFormField label="Status" class="mb-3">
+              <UFormField label="Status" class="mb-4">
                 <USelect class="w-full" v-model="userForm.status" :items="userStatus" :disabled="viewingUser" />
               </UFormField>
               <UFormField label="Roles">

@@ -268,7 +268,7 @@ const feeUnits = ref<SelectItem[]>([
 </script>
 
 <template>
-  <div class="p-6 space-y-5">
+  <div class="pmu-page">
     <div class="flex justify-between">
       <!-- <h1 class="text-2xl font-bold">Fee Types</h1> -->
       <UButton
@@ -280,7 +280,7 @@ const feeUnits = ref<SelectItem[]>([
       </UButton>
     </div>
 
-    <div v-if="loading" class="flex items-center justify-center py-20">
+    <div v-if="loading" class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
 
@@ -345,7 +345,7 @@ const feeUnits = ref<SelectItem[]>([
       </template>
       <template #body>
         <div class="space-y-4">
-          <UFormField label="Fee Name" class="mb-3">
+          <UFormField label="Fee Name" class="mb-4">
             <UInput
               v-model="form.fee_name"
               :disabled="viewing"
@@ -353,7 +353,7 @@ const feeUnits = ref<SelectItem[]>([
             />
           </UFormField>
           <div class="flex">
-            <UFormField label="Base Rate" class="me-3">
+            <UFormField label="Base Rate" class="me-4">
               <UInput
                 v-model="form.base_rate"
                 type="number"

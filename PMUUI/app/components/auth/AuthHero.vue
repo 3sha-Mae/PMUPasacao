@@ -13,7 +13,7 @@
     />
 
     <div
-      class="relative z-10 flex h-full flex-col justify-end p-16 text-white"
+      class="relative z-10 flex h-full flex-col justify-end p-12 text-white"
     >
 
       <h1 class="text-5xl font-bold">

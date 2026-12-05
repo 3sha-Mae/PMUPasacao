@@ -5,12 +5,12 @@ import LoginCard from '~/components/auth/LoginCard.vue';
 
 <!-- pages/login.vue -->
 <template>
-  <div class="bg-white min-h-screen">
+  <div class="min-h-dvh bg-default">
 
-    <div class="grid min-h-screen lg:grid-cols-[1.4fr_0.9fr]">
+    <div class="grid min-h-dvh lg:grid-cols-[minmax(0,1.4fr)_minmax(0,0.9fr)]">
       <AuthHero />
 
-      <div class="flex min-h-screen">
+      <div class="flex min-w-0">
         <LoginCard />
       </div>
     </div>

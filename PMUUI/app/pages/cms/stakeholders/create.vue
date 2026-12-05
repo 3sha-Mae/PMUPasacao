@@ -96,15 +96,15 @@ function save() {
 </script>
 
 <template>
-  <div class="p-6 max-w-xl">
-    <h1 class="text-2xl font-bold mb-5">Add Stakeholder</h1>
+  <div class="max-w-xl">
+    <h1 class="text-2xl font-bold mb-8">Add Stakeholder</h1>
 
     <UForm :state="form" @submit="save" class="space-y-4">
-      <UFormField label="Name" class="mb-3" :error="errors.name" required>
+      <UFormField label="Name" class="mb-4" :error="errors.name" required>
         <UInput v-model="form.name" class="w-full" @input="clearError('name')" />
       </UFormField>
 
-      <UFormField label="Official Receipt" class="mb-3" :error="errors.official_receipt" required>
+      <UFormField label="Official Receipt" class="mb-4" :error="errors.official_receipt" required>
         <UInput
           v-model="form.official_receipt"
           class="w-full"
@@ -117,7 +117,7 @@ function save() {
         <template #description>Exactly 7 digits</template>
       </UFormField>
 
-      <UFormField label="Stakeholder Type" class="mb-3" :error="errors.stakeholder_type_id" required>
+      <UFormField label="Stakeholder Type" class="mb-4" :error="errors.stakeholder_type_id" required>
         <USelect
           v-model="form.stakeholder_type_id"
           :items="types"
@@ -130,7 +130,7 @@ function save() {
         />
       </UFormField>
 
-      <UFormField label="Status" class="mb-3" :error="errors.status" required>
+      <UFormField label="Status" class="mb-4" :error="errors.status" required>
         <USelect
           v-model="form.status"
           :items="[

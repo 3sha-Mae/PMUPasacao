@@ -2,6 +2,7 @@
 import { apiFetch } from '~/composables/useApiFetch'
 import { onMounted } from 'vue'
 import { useRoute } from 'vue-router'
+import { receiptFeedback, unwrapTransaction } from "~/composables/useTransactionFeedback";
 
 definePageMeta({
   layout: "dashboard",
@@ -13,7 +14,8 @@ const currency = (value: number) =>
 const route = useRoute();
 const id = route.params.id;
 
-const transaction = ref<any>({ id: Number(id), type: "-", stakeholder: "-", amount: 0, date: "-", status: "-", items: [] });
+const transaction = ref<any>(null);
+const loadError = ref(false);
 
 function formatFeeTypes(items: any[]): string {
   if (!items || items.length === 0) return "-";
@@ -22,23 +24,31 @@ function formatFeeTypes(items: any[]): string {
 }
 
 onMounted(async () => {
-  const t = (await apiFetch('/v1/transactions/' + id, { parseJson: true })) as any
-  transaction.value = {
-    id: t.id,
-    type: formatFeeTypes(t.items ?? []),
-    stakeholder: t.stakeholder?.name ?? "-",
-    amount: t.total_amount,
-    date: t.transaction_date,
-    status: t.status,
-    items: t.items ?? [],
+  try {
+    const t = unwrapTransaction(await apiFetch('/v1/transactions/' + id, { parseJson: true }) as any) as any;
+    transaction.value = {
+      id: t.id,
+      type: formatFeeTypes(t.items ?? []),
+      stakeholder: t.stakeholder?.name ?? "-",
+      amount: t.total_amount,
+      date: t.transaction_date,
+      status: t.status,
+      or_number: t.or_number,
+      items: t.items ?? [],
+    };
+  } catch {
+    loadError.value = true;
   }
 });
 </script>
 
 <template>
-  <div class="p-6 max-w-2xl space-y-5">
+  <div class="pmu-page max-w-2xl">
     <UButton icon="i-lucide-arrow-left" variant="ghost" to="/transactions"> Back </UButton>
 
+    <UAlert v-if="loadError" color="error" title="Unable to load this transaction." />
+    <p v-else-if="!transaction" role="status" class="text-sm text-muted">Loading transaction…</p>
+    <template v-else>
     <div class="flex items-center justify-between">
       <div>
         <h1 class="text-2xl font-bold">{{ transaction.type }}</h1>
@@ -70,6 +80,10 @@ onMounted(async () => {
           <dt class="text-slate-500">Status</dt>
           <dd class="font-medium">{{ transaction.status }}</dd>
         </div>
+        <div class="flex flex-wrap justify-between gap-2 py-2">
+          <dt class="text-slate-500">Official receipt</dt>
+          <dd class="font-medium">{{ receiptFeedback(transaction.or_number) }}</dd>
+        </div>
         <div v-if="transaction.items && transaction.items.length > 1" class="flex justify-between py-2">
           <dt class="text-slate-500">Items</dt>
           <dd class="font-medium text-right">
@@ -80,5 +94,6 @@ onMounted(async () => {
         </div>
       </dl>
     </UCard>
+    </template>
   </div>
 </template>

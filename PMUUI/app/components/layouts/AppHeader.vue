@@ -35,34 +35,23 @@ const formatted = computed(() =>
 </script>
 
 <template>
-  <header
-    class="flex h-20 items-center justify-between border-b bg-white px-8 dark:border-slate-700 dark:bg-slate-800"
-  >
-    <div>
-
-      <h1 class="text-3xl font-bold text-slate-800 dark:text-slate-100">
-        {{ pageTitle }}
-      </h1>
-
-      <p class="text-sm text-slate-500 dark:text-slate-400">
-        {{ formatted }}
-      </p>
-
+  <header class="shrink-0 border-b border-default bg-white dark:bg-slate-800">
+    <div class="pmu-content-width flex min-h-16 items-center justify-between gap-2 py-2 sm:min-h-20 sm:gap-4">
+      <div class="flex min-w-0 items-center gap-1 sm:gap-4">
+        <slot />
+        <div class="min-w-0">
+          <h1 class="truncate text-lg font-bold leading-tight text-slate-800 dark:text-slate-100 sm:text-3xl">
+            {{ pageTitle }}
+          </h1>
+          <p class="mt-1 hidden truncate text-sm text-muted sm:block">
+            {{ formatted }}
+          </p>
+        </div>
+      </div>
+      <div class="flex shrink-0 items-center gap-1 sm:gap-4">
+        <ThemeToggle />
+        <UserDropdown />
+      </div>
     </div>
-
-    <div class="flex items-center gap-4">
-
-      <ThemeToggle />
-
-      <!-- <UButton
-        icon="i-lucide-bell"
-        color="neutral"
-        variant="ghost"
-      /> -->
-
-      <UserDropdown />
-
-    </div>
-
   </header>
 </template>

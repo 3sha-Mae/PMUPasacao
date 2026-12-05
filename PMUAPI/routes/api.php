@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\V1\InventoryItemController;
 use App\Http\Controllers\Api\V1\InventoryPlanningController;
 use App\Http\Controllers\Api\V1\PermissionController;
 use App\Http\Controllers\Api\V1\ReportController;
+use App\Http\Controllers\Api\V1\RevenueSummaryController;
 use App\Http\Controllers\Api\V1\RoleController;
 use App\Http\Controllers\Api\V1\SettingsController;
 use App\Http\Controllers\Api\V1\StakeholderController;
@@ -62,6 +63,11 @@ Route::prefix('v1')->group(function () {
     Route::post('/forecasts/run-model', [ForecastController::class, 'runModel']);
 
     Route::middleware('auth:sanctum')->group(function () {
+        Route::get('revenue/summary', [RevenueSummaryController::class, 'show'])
+            ->middleware('can:view reports');
+        Route::put('revenue/expenses', [RevenueSummaryController::class, 'recordExpense'])
+            ->middleware('can:edit settings');
+
 
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::get('/auth/me', [AuthController::class, 'me']);
@@ -201,6 +207,14 @@ Route::prefix('v1')->group(function () {
             Route::prefix('planning')->middleware('can:view inventory planning')->group(function () {
 
                 Route::get('/', [InventoryPlanningController::class, 'index']);
+                Route::get('/revenue', [InventoryPlanningController::class, 'revenueComparison']);
+                Route::get('/allocations', [InventoryPlanningController::class, 'allocations']);
+                Route::put('/allocations', [InventoryPlanningController::class, 'saveAllocations'])
+                    ->middleware('can:edit inventory');
+                Route::put('/items/{item}/allocation', [InventoryPlanningController::class, 'saveAllocation'])
+                    ->middleware('can:edit inventory');
+                Route::post('/items/{item}/restock-request', [InventoryPlanningController::class, 'requestRestock'])
+                    ->middleware('can:edit inventory');
 
                 Route::get(
                     '/view',
@@ -283,6 +297,8 @@ Route::prefix('v1')->group(function () {
                 '/revenue-breakdown',
                 [DashboardController::class, 'revenueBreakdown']
             );
+            Route::get('/revenue-comparison', [DashboardController::class, 'compareRevenue'])
+                ->middleware('can:view reports');
 
             Route::get(
                 '/inventory-summary',

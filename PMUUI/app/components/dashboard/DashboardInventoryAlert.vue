@@ -22,10 +22,10 @@ const lowStock = computed(() => items.value.filter((i) => i.stock_status === "lo
 <template>
   <UCard>
     <template #header>Inventory Alerts</template>
-    <div v-if="loading" class="space-y-3">
+    <div v-if="loading" class="space-y-4">
       <div v-for="i in 4" :key="i" class="h-12 bg-gray-200 rounded animate-pulse" />
     </div>
-    <div v-else-if="lowStock.length" class="space-y-3">
+    <div v-else-if="lowStock.length" class="space-y-4">
       <NuxtLink
         v-for="item in lowStock"
         :key="item.id"

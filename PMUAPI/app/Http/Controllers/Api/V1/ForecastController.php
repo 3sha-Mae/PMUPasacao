@@ -10,6 +10,7 @@ use App\Models\WeatherData;
 use App\Services\WeatherService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class ForecastController extends Controller
@@ -263,12 +264,6 @@ class ForecastController extends Controller
             default => $model,
         };
 
-        // Clear existing forecasts for this model before retraining
-        $forecastClass = $this->getModelClass($model);
-        if ($forecastClass::count() > 0) {
-            $forecastClass::truncate();
-        }
-
         $url = $pmumlUrl.'/forecast?model='.urlencode($pmuModel).'&days='.urlencode($days).'&post_to_api=false';
         $payload = json_encode([]);
 
@@ -314,8 +309,8 @@ class ForecastController extends Controller
         }
 
         $peakMonths = RevenueForecastSamira::computePeakMonths();
-
-        $saved = [];
+        $forecastClass = $this->getModelClass($model);
+        $rows = [];
         foreach ($result['forecasts'] as $item) {
             $forecastDate = $item['date'] ?? null;
             $predicted = $item['predicted_revenue'] ?? null;
@@ -327,23 +322,25 @@ class ForecastController extends Controller
             $month = (int) date('n', strtotime($forecastDate));
             $season = in_array($month, $peakMonths) ? 'Peak' : 'Off-Peak';
 
-            // Save to model-specific table
-            $forecastClass = $this->getModelClass($model);
-            $forecast = $forecastClass::create([
+            $rows[] = [
                 'forecast_date' => $forecastDate,
                 'predicted_revenue' => $predicted,
                 'season' => $season,
-                'model_version' => $model.'-v1.0', // You can adjust this versioning as needed
-            ]);
-
-            $saved[] = [
-                'id' => $forecast->id,
-                'forecast_date' => $forecast->forecast_date,
-                'predicted_revenue' => $forecast->predicted_revenue,
-                'season' => $forecast->season,
-                'model_version' => $forecast->model_version,
+                'model_version' => $model.'-v1.0',
             ];
         }
+
+        if ($rows === []) {
+            return response()->json(['error' => 'PMUML returned no usable forecasts'], 502);
+        }
+
+        $saved = DB::transaction(function () use ($forecastClass, $rows) {
+            $forecastClass::query()->delete();
+
+            return array_map(fn ($row) => $forecastClass::create($row)->only([
+                'id', 'forecast_date', 'predicted_revenue', 'season', 'model_version',
+            ]), $rows);
+        });
 
         $weather->ensureWeatherForDates(
             collect($saved)->pluck('forecast_date')->map(fn ($d) => Carbon::parse($d)->toDateString())->toArray()

@@ -36,19 +36,19 @@ const dropdownItems = [
   <UDropdownMenu
     :items="dropdownItems"
   >
-    <UButton variant="ghost" color="neutral">
+    <UButton variant="ghost" color="neutral" aria-label="User menu" class="min-h-10 min-w-10 justify-center gap-2">
       <UAvatar
         :src="user?.profile_picture || undefined"
         :name="user?.name || 'User'"
         size="md"
       />
 
-      <div class="ml-3 text-left">
-        <p class="font-semibold">
+      <div class="hidden max-w-28 text-left sm:block lg:max-w-44">
+        <p class="truncate font-semibold">
           {{ user?.name || 'Loading...' }}
         </p>
 
-        <p class="text-xs text-gray-500 dark:text-slate-400">
+        <p class="truncate text-xs text-muted">
           {{ user?.email || '' }}
         </p>
       </div>

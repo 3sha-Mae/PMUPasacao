@@ -28,13 +28,13 @@ const columns: TableColumn<any>[] = [
 </script>
 
 <template>
-  <div class="p-6 space-y-5">
+  <div class="pmu-page">
     <div>
       <h1 class="text-2xl font-bold">Inventory Logs</h1>
       <p class="text-slate-500">History of all stock movements.</p>
     </div>
 
-    <div v-if="loading" class="flex items-center justify-center py-20">
+    <div v-if="loading" class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
 

@@ -79,12 +79,12 @@ try {
 
       <UFormField label="Email" class="text-xl">
         <UInput v-model="username" icon="i-lucide-user" size="xl" color="secondary" placeholder="Email"
-          :ui="{ base: 'text-lg px-4 py-3' }" class="w-full mb-3" />
+          :ui="{ base: 'text-lg px-4 py-4' }" class="w-full mb-4" />
       </UFormField>
 
       <UFormField label="Password" class="text-xl">
         <UInput v-model="password" size="xl" placeholder="Password" color="secondary" :type="show ? 'text' : 'password'"
-          aria-describedby="password-strength" :ui="{ trailing: 'pe-1', base: 'text-lg px-4 py-3' }" class="w-full"
+          aria-describedby="password-strength" :ui="{ trailing: 'pe-1', base: 'text-lg px-4 py-4' }" class="w-full"
           icon="i-lucide-lock">
           <template #trailing>
             <UButton color="neutral" variant="link" size="sm" :icon="show ? 'i-lucide-eye-off' : 'i-lucide-eye'"
@@ -93,7 +93,7 @@ try {
           </template>
         </UInput>
       </UFormField>
-      <div class="flex items-center justify-between my-3">
+      <div class="my-4 flex flex-wrap items-center justify-between gap-2">
         <label class="flex items-center gap-2 cursor-pointer">
           <input
             type="checkbox"
@@ -109,7 +109,7 @@ try {
       </div>
       
       <UButton type="submit" block size="xl" variant="outline" color="neutral"
-        class="h-16 rounded-xl text-xl font-semibold mt-5" :loading="loading">
+        class="mt-4 min-h-12 rounded-lg text-lg font-semibold sm:mt-6 sm:min-h-14" :loading="loading">
         Sign In
       </UButton>
     </UForm>

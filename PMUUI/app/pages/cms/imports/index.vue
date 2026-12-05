@@ -102,7 +102,7 @@ function viewDetails(row: any) {
 </script>
 
 <template>
-  <div class="p-6 space-y-5">
+  <div class="pmu-page">
     <div class="flex justify-between">
       <h1 class="text-2xl font-bold">Import Logs</h1>
       <UButton
@@ -114,7 +114,7 @@ function viewDetails(row: any) {
       </UButton>
     </div>
 
-    <div v-if="loading" class="flex items-center justify-center py-20">
+    <div v-if="loading" class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
 
@@ -178,7 +178,7 @@ function viewDetails(row: any) {
 
           <div v-if="selectedImport.errors && selectedImport.errors.length" class="space-y-2">
             <span class="text-sm text-slate-500">Errors</span>
-            <div class="bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-lg p-3 max-h-64 overflow-y-auto">
+            <div class="bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-lg p-4 max-h-64 overflow-y-auto">
               <ul class="space-y-1 text-sm text-red-800 dark:text-red-200">
                 <li v-for="(error, index) in selectedImport.errors" :key="index" class="font-mono">
                   {{ error }}
