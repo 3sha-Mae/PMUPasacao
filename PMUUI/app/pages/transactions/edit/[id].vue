@@ -3,12 +3,14 @@ import { apiFetch } from '~/composables/useApiFetch'
 import { onMounted, watch, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useToast } from '#imports'
+import { unwrapTransaction, useTransactionFeedback, type TransactionResponse } from "~/composables/useTransactionFeedback";
 
 definePageMeta({
   layout: "dashboard",
 });
 
 const toast = useToast();
+const notifyTransactionSaved = useTransactionFeedback();
 const router = useRouter();
 const route = useRoute();
 const id = route.params.id;
@@ -22,7 +24,7 @@ const stakeholdersLoading = ref(false);
 const feeTypesLoading = ref(false);
 
 onMounted(async () => {
-  const t = (await apiFetch('/v1/transactions/' + id, { parseJson: true })) as any;
+  const t = unwrapTransaction(await apiFetch('/v1/transactions/' + id, { parseJson: true }) as any) as any;
 
   if (t.stakeholder) {
     stakeholders.value = [{ id: t.stakeholder.id, name: t.stakeholder.name }];
@@ -124,6 +126,7 @@ function calculateTotal() {
 }
 
 async function save() {
+  if (saving.value) return;
   saving.value = true;
   try {
     const items = form.items.map(item => ({
@@ -142,14 +145,14 @@ async function save() {
       items: items,
     };
 
-    await apiFetch('/v1/transactions/' + id, {
+    const response = await apiFetch<TransactionResponse>('/v1/transactions/' + id, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
       parseJson: true
     });
 
-    toast.add({ title: 'Transaction updated', description: 'The transaction was saved successfully.', color: 'success' });
+    notifyTransactionSaved(unwrapTransaction(response as TransactionResponse), true);
     router.push('/transactions');
   } catch (e: any) {
     toast.add({ title: 'Failed to update transaction', description: e.message ?? 'Please try again.', color: 'error' });
@@ -160,8 +163,8 @@ async function save() {
 </script>
 
 <template>
-  <div class="p-6 max-w-3xl">
-    <h1 class="text-2xl font-bold mb-5">Edit Transaction #{{ form.id }}</h1>
+  <div class="max-w-3xl">
+    <h1 class="text-2xl font-bold mb-8">Edit Transaction #{{ form.id }}</h1>
 
     <UForm @submit="save">
       <UFormField label="Stakeholder">
@@ -175,12 +178,12 @@ async function save() {
       </UFormField>
 
       <UFormField label="Transaction Items" class="mb-4">
-        <div v-for="(item, index) in form.items" :key="index" class="flex gap-2 mb-2 items-end">
+        <div v-for="(item, index) in form.items" :key="index" class="pmu-transaction-item">
           <USelect
             v-model="item.fee_type_id"
             :items="feeTypes.map(f => ({ label: f.fee_name, value: f.id }))"
             placeholder="Fee Type"
-            class="w-48"
+            class="min-w-0 w-full"
             @update:open="(isOpen: boolean) => isOpen && loadFeeTypes()"
             :loading="feeTypesLoading"
           />
@@ -188,16 +191,16 @@ async function save() {
             v-model="item.quantity"
             :min="1"
             placeholder="Qty"
-            class="w-24"
+            class="min-w-0 w-full"
           />
           <UInputNumber
             v-model="item.unit_price"
             :step="0.01"
             :min="0"
             placeholder="Unit Price"
-            class="w-36"
+            class="min-w-0 w-full"
           />
-          <span class="w-24 font-mono text-right text-primary">
+          <span class="min-w-0 font-mono text-right text-primary">
             {{ formatCurrency(calculateSubtotal(item)) }}
           </span>
           <UButton

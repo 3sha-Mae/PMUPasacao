@@ -39,8 +39,8 @@ async function save() {
 </script>
 
 <template>
-  <div class="p-6 max-w-xl">
-    <h1 class="text-2xl font-bold mb-5">Add Weather Record</h1>
+  <div class="max-w-xl">
+    <h1 class="text-2xl font-bold mb-8">Add Weather Record</h1>
 
     <UForm :state="form" @submit="save">
       <UFormField label="Date">

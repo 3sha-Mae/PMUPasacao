@@ -11,7 +11,7 @@ import ForgotPasswordForm from "./ForgotPasswordForm.vue";
     }"
   >
     <AuthHeader />
-    <div class="flex-1 flex items-center justify-center px-10">
+    <div class="flex-1 flex items-center justify-center px-12">
       <ForgotPasswordForm />
     </div>
 

@@ -30,7 +30,7 @@ const currency = (v: number) =>
 <template>
   <UCard>
     <template #header>Recent Transactions</template>
-    <div v-if="loading" class="space-y-3">
+    <div v-if="loading" class="space-y-4">
       <div v-for="i in 5" :key="i" class="h-12 bg-gray-200 rounded animate-pulse" />
     </div>
     <div v-else-if="transactions.length" class="divide-y">
@@ -38,7 +38,7 @@ const currency = (v: number) =>
         v-for="tx in transactions.slice(0, 5)"
         :key="tx.id"
         :to="`/transactions/${tx.id}`"
-        class="flex items-center justify-between py-3 hover:bg-gray-50 transition"
+        class="flex items-center justify-between py-4 hover:bg-gray-50 transition"
       >
         <div>
           <p class="text-sm font-medium">

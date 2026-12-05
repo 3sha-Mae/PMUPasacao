@@ -182,7 +182,8 @@ class WeatherManager:
         return weather_by_date
 
     def get_forecast_weather(self, start_date: date, days: int) -> pd.DataFrame:
-        openweather = self.fetch_openweather(days)
+        # The provider request starts today. Longer horizons use historical averages.
+        openweather = self.fetch_openweather(min(days, 7))
 
         rows = []
         for i in range(days):

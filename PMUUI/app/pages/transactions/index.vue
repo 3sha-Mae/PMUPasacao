@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { TableColumn } from "@nuxt/ui";
+import { UButton } from "#components";
 import { apiFetch } from "~/composables/useApiFetch";
 import { onMounted, onUnmounted, ref, computed, watch, h } from "vue";
 import { usePermissions } from "~/composables/usePermissions";
@@ -7,6 +8,7 @@ import { useTablePagination } from "~/composables/useTablePagination";
 import { useToast } from "#imports";
 import type { SelectItem } from "@nuxt/ui";
 import { useRouteRefresh } from "~/composables/useRouteRefresh";
+import { receiptFeedback, unwrapTransaction, useTransactionFeedback, type TransactionResponse } from "~/composables/useTransactionFeedback";
 import Loading from "~/components/Loading.vue";
 
 definePageMeta({
@@ -15,6 +17,7 @@ definePageMeta({
 
 const { can } = usePermissions();
 const toast = useToast();
+const notifyTransactionSaved = useTransactionFeedback();
 const { registerRefresh } = useRouteRefresh();
 
 const searchQuery = ref("");
@@ -244,17 +247,11 @@ async function openCreate() {
   showModal.value = true;
 }
 
-async function openView(row: any) {
+function openView(row: any) {
   modalMode.value = "view";
   editingTransaction.value = row;
-  await loadFeeTypes();
   form.stakeholder_id = row.stakeholder_id;
   form.or_number = row.or_number;
-  form.items = (row.items ?? []).map((item: any) => ({
-    fee_type_id: item.fee_type_id,
-    quantity: item.quantity,
-    unit_price: item.unit_price,
-  }));
   form.transaction_date = (row.transaction_date ?? "").toString().slice(0, 10);
   form.status = row.status;
   orConflict.value = null;
@@ -377,8 +374,9 @@ function validateForm(): boolean {
 }
 
 async function save() {
-  if (!validateForm()) return;
+  if (saving.value || !validateForm()) return;
 
+  const editing = modalMode.value === "edit" && Boolean(editingTransaction.value);
   saving.value = true;
   try {
     const items = form.items.map((item) => ({
@@ -395,35 +393,27 @@ async function save() {
       items: items,
     };
 
-    if (modalMode.value === "edit" && editingTransaction.value) {
-      await apiFetch(`/v1/transactions/${editingTransaction.value.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-        parseJson: true,
-      });
-      toast.add({ title: "Transaction updated", color: "success" });
-    } else {
-      await apiFetch("/v1/transactions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-        parseJson: true,
-      });
-      toast.add({ title: "Transaction created", color: "success" });
-    }
+    const path = editing ? `/v1/transactions/${editingTransaction.value.id}` : "/v1/transactions";
+    const response = await apiFetch<TransactionResponse<SavedTransaction>>(path, {
+      method: editing ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      parseJson: true,
+      throwOnError: true,
+    });
+    const transaction = unwrapTransaction(response as TransactionResponse<SavedTransaction>);
 
     showModal.value = false;
+    notifyTransactionSaved(transaction, editing, can("view transactions") ? () => openView(transaction) : undefined);
     refresh();
     loadTransactionRevenue();
     loadTransactionRevenueFeatures();
-  } catch (e: any) {
+  } catch (failure) {
+    const errors = (failure as { body?: { errors?: Record<string, string[]> } }).body?.errors;
+    formErrors.value = Object.values(errors ?? {}).flat();
     toast.add({
-      title:
-        modalMode.value === "edit"
-          ? "Failed to update transaction"
-          : "Failed to create transaction",
-      description: "Please try again.",
+      title: editing ? "Failed to update transaction" : "Failed to create transaction",
+      description: errors?.or_number?.[0] ?? "Please review the transaction and try again.",
       color: "error",
     });
   } finally {
@@ -433,50 +423,100 @@ async function save() {
 
 async function remove(row: any) {
   if (!confirm("Delete this transaction?")) return;
-  await apiFetch(`/v1/transactions/${row.id}`, { method: "DELETE" });
+  try {
+    await apiFetch(`/v1/transactions/${row.id}`, { method: "DELETE", throwOnError: true });
+  } catch {
+    toast.add({ title: "Failed to delete transaction", description: "Please try again.", color: "error" });
+    return;
+  }
   data.value = data.value.filter((t: any) => t.id !== row.id);
   totalItems.value = Math.max(0, totalItems.value - 1);
   toast.add({ title: "Transaction deleted", color: "success" });
 }
 
-function formatFeeTypes(items: any[]): string {
-  if (!items || items.length === 0) return "-";
-  if (items.length === 1) return items[0].fee_type?.fee_name ?? "-";
-  return items
-    .map((i: any) => i.fee_type?.fee_name)
-    .filter(Boolean)
-    .join(", ");
+type Transaction = {
+  id: number;
+  or_number?: string | null;
+  stakeholder?: { name: string } | null;
+  total_amount?: number | string | null;
+  transaction_date?: string | null;
+  status?: string | null;
+  items?: { fee_type?: { fee_name: string } | null }[];
+};
+type SavedTransaction = Transaction & { or_number: string | null };
+
+function formatFeeTypes(items: Transaction["items"]) {
+  return items?.map((item) => item.fee_type?.fee_name).filter(Boolean).join(", ") || "—";
 }
 
-type Transactions = {
-  id: number;
-  stakeholder: string;
-  type: string;
-  amount: number;
-  date: string;
+function formatTransactionAmount(amount: Transaction["total_amount"]) {
+  return amount == null || !Number.isFinite(Number(amount))
+    ? "—"
+    : formatCurrency(Number(amount));
+}
+
+function formatTransactionDate(date: Transaction["transaction_date"]) {
+  if (!date) return "—";
+  const parsed = new Date(date.slice(0, 10));
+  if (Number.isNaN(parsed.getTime())) return "—";
+  return parsed.toLocaleDateString("en-US", {
+    day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
+  });
+}
+
+const revenueStatuses = {
+  completed: { label: "Revenue Active", class: "text-emerald-800 dark:text-emerald-300" },
+  cancelled: { label: "Revenue Reversed", class: "text-red-800 dark:text-red-300" },
+  pending: { label: "Pending", class: "text-amber-800 dark:text-amber-300" },
 };
 
-const columns: TableColumn<Transactions>[] = [
-  // {
-  //   accessorKey: "id",
-  //   header: "#",
-  //   cell: ({ row }) => `#${row.getValue("id")}`,
-  // },
+const RevenueImpact = ({ status }: { status: Transaction["status"] }) => {
+  const impact = revenueStatuses[status as keyof typeof revenueStatuses];
+  return h("span", { class: ["font-semibold", impact?.class] }, impact?.label ?? "—");
+};
+
+const rowActions = [
+  { permission: "view transactions", label: "View transaction", icon: "i-lucide-eye", color: "neutral", run: openView },
+  { permission: "edit transactions", label: "Edit transaction", icon: "i-lucide-pencil", color: "neutral", run: openEdit },
+  { permission: "delete transactions", label: "Delete transaction", icon: "i-lucide-trash", color: "error", run: remove },
+] as const;
+
+const availableRowActions = computed(() => rowActions.filter((action) => can(action.permission)));
+
+const TransactionActions = ({ transaction }: { transaction: Transaction }) => h(
+  "div",
+  { class: "flex flex-wrap justify-end gap-1" },
+  availableRowActions.value.map((action) => h(UButton, {
+    key: action.permission,
+    "aria-label": action.label,
+    title: action.label,
+    icon: action.icon,
+    color: action.color,
+    variant: "ghost",
+    size: "xs",
+    onClick: () => action.run(transaction),
+  })),
+);
+
+const columns = computed<TableColumn<Transaction>[]>(() => [
   {
-    accessorKey: "or",
+    accessorKey: "or_number",
     header: "OR #",
-    cell: ({ row }) => row.original.or_number ?? "-",
+    meta: { class: { th: "w-22 whitespace-nowrap", td: "whitespace-nowrap" } },
+    cell: ({ row }) => row.original.or_number ?? "—",
   },
   {
     accessorKey: "stakeholder",
     header: "Stakeholder",
-    cell: ({ row }) => row.original.stakeholder?.name,
+    meta: { class: { th: "w-[16%]", td: "wrap-anywhere" } },
+    cell: ({ row }) => row.original.stakeholder?.name ?? "—",
   },
   {
-    accessorKey: "type",
+    id: "type",
     header: "Type(s)",
     cell: ({ row }) => {
-      return formatFeeTypes(row.original.items ?? []);
+      const fees = formatFeeTypes(row.original.items);
+      return h("span", { class: "block truncate", title: fees }, fees);
     },
   },
   {
@@ -484,62 +524,30 @@ const columns: TableColumn<Transactions>[] = [
     header: "Amount",
     meta: {
       class: {
-        th: "text-right font-bold text-primary dark:text-light",
-        td: "text-right font-mono dark:text-light",
+        th: "w-31 text-right",
+        td: "text-right whitespace-nowrap font-mono font-semibold text-slate-900 dark:text-slate-100",
       },
     },
-    cell: ({ row }) => {
-      const amount = Number.parseFloat(row.getValue("total_amount"));
-      const formatted = new Intl.NumberFormat("en-US", {
-        style: "currency",
-        currency: "PHP",
-      }).format(amount);
-      return h("span", { class: "font-semibold text-success" }, formatted);
-    },
+    cell: ({ row }) => formatTransactionAmount(row.original.total_amount),
   },
   {
-    accessorKey: "revenue_impact",
+    id: "revenue_impact",
     header: "Revenue Impact",
-    cell: ({ row }) => {
-      if (!row.original) return "-";
-      if (row.original.status === "completed") {
-        return h(
-          "span",
-          { class: "text-sm font-semibold text-success dark:text-light" },
-          "● Revenue Active",
-        );
-      }
-      if (row.original.status === "cancelled") {
-        return h(
-          "span",
-          { class: "text-sm font-semibold text-error dark:text-light" },
-          "● Revenue Reversed",
-        );
-      }
-      return h(
-        "span",
-        { class: "text-sm font-semibold text-slate-400 dark:text-light" },
-        "● Pending",
-      );
-    },
+    meta: { class: { th: "w-39", td: "whitespace-normal" } },
+    cell: ({ row }) => h(RevenueImpact, { status: row.original.status }),
   },
   {
     accessorKey: "transaction_date",
     header: "Date",
-    cell: ({ row }) => {
-      return new Date(row.getValue("transaction_date")).toLocaleString(
-        "en-US",
-        {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-        },
-      );
-    },
+    meta: { class: { th: "w-31", td: "whitespace-nowrap" } },
+    cell: ({ row }) => formatTransactionDate(row.original.transaction_date),
   },
-
-  { accessorKey: "action", header: "Action" },
-];
+  ...(availableRowActions.value.length ? [{
+    id: "actions",
+    header: "Action",
+    meta: { class: { th: availableRowActions.value.length === 1 ? "w-20 text-right" : "w-34 text-right" } },
+  }] : []),
+]);
 
 onMounted(() => {
   loadStakeholders();
@@ -550,32 +558,29 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="p-6">
-    <div class="flex justify-between mb-5">
-      <!-- <h1 class="text-2xl font-bold">Transactions</h1> -->
+  <div class="transactions-layout">
       <UButton
         v-if="can('create transactions')"
+        class="mb-4"
         icon="i-lucide-plus"
         @click="openCreate"
       >
         Add Transaction
       </UButton>
-    </div>
 
-    <div class="flex flex-wrap gap-3 mb-4">
-      <UFormField label="OR Number" class="w-64">
+    <div class="transaction-filters mb-4 grid items-end gap-4">
+      <UFormField label="OR Number" class="min-w-0">
         <UInput
           v-model="searchQuery"
+          inputmode="numeric"
           placeholder="Search by OR Number"
           class="w-full"
+          :ui="{ base: 'placeholder:text-slate-600 dark:placeholder:text-[#b8c5d4]' }"
+          icon="i-lucide-search"
           @keyup.enter="resetPageAndRefresh"
-        >
-          <template #leading>
-            <UIcon name="i-lucide-search" />
-          </template>
-        </UInput>
+        />
       </UFormField>
-      <UFormField label="From Date" class="w-40">
+      <UFormField label="From Date" class="min-w-0">
         <UInput
           v-model="dateFilter"
           type="date"
@@ -584,7 +589,7 @@ onMounted(() => {
           @change="resetPageAndRefresh"
         />
       </UFormField>
-      <UFormField label="To Date" class="w-40">
+      <UFormField label="To Date" class="min-w-0">
         <UInput
           v-model="dateFilterEnd"
           type="date"
@@ -593,67 +598,63 @@ onMounted(() => {
           @change="resetPageAndRefresh"
         />
       </UFormField>
-      <UButton variant="outline" @click="clearFilters" class="self-end">
-        <UIcon name="i-lucide-x" class="mr-1" /> Clear
-      </UButton>
+      <div>
+        <UButton type="button" variant="outline" color="neutral" icon="i-lucide-x" @click="clearFilters">
+          Clear
+        </UButton>
+      </div>
     </div>
 
-    <div v-if="loading" class="flex items-center justify-center py-20">
+    <div v-if="loading" class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
 
     <div v-else>
-      <UTable :data="data" :columns="columns" :loading="loading">
-        <template #action-cell="{ row }">
-          <UButton
-            class="me-2"
-            v-if="can('view transactions')"
-            size="xs"
-            color="info"
-            variant="ghost"
-            @click="openView(row.original)"
-            icon="i-lucide-eye"
-          ></UButton>
-          <UButton
-            class="me-2"
-            v-if="can('edit transactions')"
-            size="xs"
-            color="secondary"
-            @click="openEdit(row.original)"
-            icon="i-lucide-edit"
-          ></UButton>
-          <UButton
-            v-if="can('delete transactions')"
-            size="xs"
-            color="error"
-            @click="remove(row.original)"
-            icon="i-lucide-trash"
-          ></UButton>
+      <p v-if="!data.length" class="rounded-lg border border-default p-4 text-sm text-muted">
+        No transactions match the current filters.
+      </p>
+      <UTable
+        v-else
+        role="region"
+        aria-label="Transaction list"
+        tabindex="0"
+        class="pmu-data-table"
+        caption="Transactions"
+        :data="data"
+        :columns="columns"
+        :ui="{ base: 'w-full min-w-[52rem] table-fixed', th: 'px-4 py-2', td: 'px-4 py-4 text-slate-700 dark:text-slate-200', caption: 'sr-only' }"
+      >
+        <template #actions-cell="{ row }">
+          <TransactionActions :transaction="row.original" />
         </template>
       </UTable>
 
-      <div class="flex items-center justify-between mt-4">
+      <div class="pmu-pagination mt-4">
         <div class="flex items-center gap-2">
-          <span class="text-sm text-slate-500">Rows per page:</span>
+          <span class="text-sm text-toned">Rows per page:</span>
           <USelect
             v-model="pageSize"
             :items="[5, 10, 20, 30, 50]"
+            aria-label="Rows per page"
             class="w-20"
           />
         </div>
         <div class="flex items-center gap-2">
-          <span class="text-sm text-slate-500">Go to page:</span>
+          <span class="text-sm text-toned">Go to page:</span>
           <UInput
             v-model="goToPageInput"
             type="number"
             :min="1"
             :max="totalPages"
+            aria-label="Go to page"
             class="w-16"
             @keyup.enter="handleGoToPage"
           />
           <UButton size="sm" @click="handleGoToPage">Go</UButton>
         </div>
         <UPagination
+          v-if="totalPages > 1"
+          class="max-w-full"
           :total="totalItems"
           v-model:page="page"
           :items-per-page="pageSizeNumber"
@@ -661,28 +662,23 @@ onMounted(() => {
       </div>
     </div>
 
-    <UModal v-model:open="showModal">
-      <template #header>
-        {{
-          modalMode === "view"
-            ? "View Transaction"
-            : modalMode === "edit"
-              ? "Edit Transaction"
-              : "New Transaction"
-        }}
-      </template>
+    <UModal
+      v-model:open="showModal"
+      :title="modalMode === 'view' ? 'View Transaction' : modalMode === 'edit' ? 'Edit Transaction' : 'New Transaction'"
+      :close="false"
+    >
       <template #body>
         <div class="space-y-4">
           <div
             v-if="formErrors.length > 0"
-            class="p-3 bg-red-50 border border-red-200 rounded-lg"
+            class="p-4 bg-red-50 border border-red-200 rounded-lg"
           >
             <ul class="list-disc list-inside text-red-700 text-sm space-y-1">
               <li v-for="(error, i) in formErrors" :key="i">{{ error }}</li>
             </ul>
           </div>
 
-          <UFormField label="Stakeholder" class="mb-3" required>
+          <UFormField label="Stakeholder" class="mb-4" required>
             <USelectMenu
               v-model="form.stakeholder_id"
               value-key="value"
@@ -704,13 +700,18 @@ onMounted(() => {
             </USelectMenu>
           </UFormField>
 
-          <UFormField label="OR Number" class="mb-3" required>
+          <UFormField
+            label="OR Number"
+            class="mb-4"
+            :required="modalMode !== 'view'"
+            :description="modalMode === 'view' ? receiptFeedback(editingTransaction?.or_number) : 'Enter the 7-digit number from the official receipt.'"
+          >
             <UInput
               v-model="form.or_number"
               placeholder="7 digits"
-              type="number"
+              type="text"
               inputmode="numeric"
-              :min="0"
+              maxlength="7"
               :disabled="modalMode === 'view'"
               class="w-full"
               @input="
@@ -719,7 +720,17 @@ onMounted(() => {
             />
           </UFormField>
 
-          <UFormField label="Transaction Items" class="mb-4" required>
+          <section v-if="modalMode === 'view'" class="space-y-2">
+            <h3 class="text-sm font-semibold text-highlighted">Transaction Items</h3>
+            <ul v-if="editingTransaction?.items?.length" class="divide-y divide-default text-sm">
+              <li v-for="(item, index) in editingTransaction.items" :key="item.id ?? index" class="flex flex-wrap justify-between gap-2 py-2">
+                <span>{{ item.fee_type?.fee_name ?? "—" }} × {{ item.quantity }}</span>
+                <span class="font-mono">{{ formatTransactionAmount(item.subtotal) }}</span>
+              </li>
+            </ul>
+            <p v-else class="text-sm text-muted">No fee items recorded.</p>
+          </section>
+          <UFormField v-else label="Transaction Items" class="mb-4" required>
             <div
               v-for="(item, index) in form.items"
               :key="index"
@@ -776,14 +787,14 @@ onMounted(() => {
             </UButton>
           </UFormField>
 
-          <UFormField label="Total Amount" class="mb-3">
-            <span class="text-2xl font-bold text-success">
-              {{ formatCurrency(calculateTotal()) }}
+          <UFormField label="Total Amount" class="mb-4">
+            <span class="font-mono text-2xl font-bold text-highlighted">
+              {{ modalMode === "view" ? formatTransactionAmount(editingTransaction?.total_amount) : formatCurrency(calculateTotal()) }}
             </span>
           </UFormField>
 
           <div class="flex flex-row">
-            <UFormField label="Date" class="mb-3 me-3 w-full" required>
+            <UFormField label="Date" class="mb-4 me-4 w-full" required>
               <UInput
                 type="date"
                 v-model="form.transaction_date"
@@ -792,7 +803,7 @@ onMounted(() => {
               />
             </UFormField>
 
-            <UFormField label="Status" class="mb-3 w-full" required>
+            <UFormField label="Status" class="mb-4 w-full" required>
               <USelect
                 v-model="form.status"
                 :items="statusOptions"
@@ -814,3 +825,21 @@ onMounted(() => {
     </UModal>
   </div>
 </template>
+
+<style scoped>
+.transactions-layout {
+  container: transactions / inline-size;
+}
+
+@container transactions (min-width: 30rem) {
+  .transaction-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container transactions (min-width: 45rem) {
+  .transaction-filters {
+    grid-template-columns: minmax(12rem, 1.4fr) repeat(2, minmax(9rem, 1fr)) auto;
+  }
+}
+</style>

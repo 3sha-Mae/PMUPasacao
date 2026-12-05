@@ -4,7 +4,7 @@
       <div>
         <p class="text-2xl">Today's Revenue</p>
 
-        <h2 class="text-5xl font-bold mt-3">₱ 4,074</h2>
+        <h2 class="text-5xl font-bold mt-4">₱ 4,074</h2>
 
         <p class="text-gray-500 mt-2">March 31,2026</p>
       </div>

@@ -89,7 +89,7 @@ const columns: TableColumn<Transaction>[] = [
 </script>
 
 <template>
-  <div class="p-6 space-y-6">
+  <div class="pmu-page">
     <div class="flex items-center justify-between flex-wrap gap-2">
       <div>
         <h1 class="text-2xl font-bold">Daily Report</h1>
@@ -115,7 +115,7 @@ const columns: TableColumn<Transaction>[] = [
       </UCard>
     </div>
 
-    <div v-if="loading" class="flex items-center justify-center py-20">
+    <div v-if="loading" class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
 

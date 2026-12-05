@@ -3,12 +3,14 @@ import { apiFetch } from '~/composables/useApiFetch'
 import { onMounted, watch, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from '#imports'
+import { unwrapTransaction, useTransactionFeedback, type TransactionResponse } from "~/composables/useTransactionFeedback";
 
 definePageMeta({
   layout: "dashboard",
 });
 
 const toast = useToast();
+const notifyTransactionSaved = useTransactionFeedback();
 const router = useRouter();
 
 const stakeholders = ref([]);
@@ -51,6 +53,7 @@ const form = reactive({
     }
   ],
   transaction_date: "",
+  or_number: "",
   status: "pending",
 });
 
@@ -93,6 +96,11 @@ function calculateTotal() {
 }
 
 async function save() {
+  if (saving.value) return;
+  if (!/^\d{7}$/.test(form.or_number)) {
+    toast.add({ title: "Check the OR number", description: "Enter the 7-digit number from the official receipt.", color: "error" });
+    return;
+  }
   saving.value = true;
   try {
     const items = form.items.map(item => ({
@@ -105,20 +113,21 @@ async function save() {
     const payload = {
       stakeholder_id: form.stakeholder_id,
       transaction_date: form.transaction_date,
+      or_number: form.or_number,
       status: form.status,
       remarks: "",
       total_amount: calculateTotal(),
       items: items,
     };
 
-    await apiFetch('/v1/transactions', {
+    const response = await apiFetch<TransactionResponse>('/v1/transactions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
       parseJson: true
     });
 
-    toast.add({ title: 'Transaction created', description: 'The transaction was saved successfully.', color: 'success' });
+    notifyTransactionSaved(unwrapTransaction(response as TransactionResponse), false);
     router.push('/cms/transactions');
   } catch (e: any) {
     toast.add({ title: 'Failed to create transaction', description: e.message ?? 'Please try again.', color: 'error' });
@@ -129,8 +138,8 @@ async function save() {
 </script>
 
 <template>
-  <div class="p-6 max-w-3xl">
-    <h1 class="text-2xl font-bold mb-5">Create Transaction</h1>
+  <div class="max-w-3xl">
+    <h1 class="text-2xl font-bold mb-8">Create Transaction</h1>
 
     <UForm @submit="save">
       <UFormField label="Stakeholder">
@@ -144,12 +153,12 @@ async function save() {
       </UFormField>
 
       <UFormField label="Transaction Items" class="mb-4">
-        <div v-for="(item, index) in form.items" :key="index" class="flex gap-2 mb-2 items-end">
+        <div v-for="(item, index) in form.items" :key="index" class="pmu-transaction-item">
           <USelect
             v-model="item.fee_type_id"
             :items="feeTypes.map((f: any) => ({ label: f.fee_name, value: f.id }))"
             placeholder="Fee Type"
-            class="w-48"
+            class="min-w-0 w-full"
             @update:open="(isOpen: boolean) => isOpen && loadFeeTypes()"
             :loading="feeTypesLoading"
           />
@@ -157,16 +166,16 @@ async function save() {
             v-model="item.quantity"
             :min="1"
             placeholder="Qty"
-            class="w-24"
+            class="min-w-0 w-full"
           />
           <UInputNumber
             v-model="item.unit_price"
             :step="0.01"
             :min="0"
             placeholder="Unit Price"
-            class="w-36"
+            class="min-w-0 w-full"
           />
-          <span class="w-24 font-mono text-right text-primary">
+          <span class="min-w-0 font-mono text-right text-primary">
             {{ formatCurrency(calculateSubtotal(item)) }}
           </span>
           <UButton
@@ -195,6 +204,9 @@ async function save() {
         </span>
       </UFormField>
 
+      <UFormField label="OR Number" required>
+        <UInput v-model="form.or_number" type="text" inputmode="numeric" maxlength="7" pattern="[0-9]{7}" required class="w-full" />
+      </UFormField>
       <UFormField label="Date">
         <UInput type="date" v-model="form.transaction_date" />
       </UFormField>

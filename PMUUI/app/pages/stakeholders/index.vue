@@ -395,10 +395,10 @@ const columns: TableColumn<Stakeholder>[] = [
 </script>
 
 <template>
-  <div class="p-6 space-y-5">
+  <div class="pmu-page">
     <div class="flex justify-between items-center gap-4 flex-wrap">
       <div class="flex flex-col">
-        <!-- <h1 class="text-2xl font-bold mb-3">Stakeholders</h1> -->
+        <!-- <h1 class="text-2xl font-bold mb-4">Stakeholders</h1> -->
         <UInput
           v-model="searchQuery"
           placeholder="Search stakeholders..."
@@ -426,7 +426,7 @@ const columns: TableColumn<Stakeholder>[] = [
       </div>
     </div>
 
-    <div v-if="loading" class="flex items-center justify-center py-20">
+    <div v-if="loading" class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
 
@@ -479,7 +479,7 @@ const columns: TableColumn<Stakeholder>[] = [
         </template>
       </UTable>
 
-      <div class="flex items-center justify-between mt-4 flex-wrap gap-4">
+      <div class="pmu-pagination mt-4">
         <div class="flex items-center gap-2">
           <span class="text-sm text-slate-500">Rows per page:</span>
           <USelect
@@ -522,14 +522,14 @@ const columns: TableColumn<Stakeholder>[] = [
         <div class="space-y-4">
           <div
             v-if="formErrors.length > 0"
-            class="p-3 bg-red-50 border border-red-200 rounded-lg"
+            class="p-4 bg-red-50 border border-red-200 rounded-lg"
           >
             <ul class="list-disc list-inside text-red-700 text-sm space-y-1">
               <li v-for="(error, i) in formErrors" :key="i">{{ error }}</li>
             </ul>
           </div>
 
-          <UFormField label="Name" class="mb-3" required>
+          <UFormField label="Name" class="mb-4" required>
             <UInput
               v-model="form.name"
               :disabled="modalMode === 'view'"
@@ -537,7 +537,7 @@ const columns: TableColumn<Stakeholder>[] = [
             />
           </UFormField>
 
-          <UFormField label="Official Receipt" class="mb-3" required>
+          <UFormField label="Official Receipt" class="mb-4" required>
             <UInput
               v-model="form.official_receipt"
               :disabled="modalMode === 'view'"
@@ -554,7 +554,7 @@ const columns: TableColumn<Stakeholder>[] = [
             />
           </UFormField>
 
-          <UFormField label="Stakeholder Type" class="mb-3" required>
+          <UFormField label="Stakeholder Type" class="mb-4" required>
             <USelect
               v-model="form.stakeholder_type_id"
               :items="types"
@@ -565,7 +565,7 @@ const columns: TableColumn<Stakeholder>[] = [
             />
           </UFormField>
 
-          <UFormField label="Status" class="mb-3" required>
+          <UFormField label="Status" class="mb-4" required>
             <USelect
               v-model="form.status"
               :items="[

@@ -11,6 +11,16 @@ export default defineNuxtConfig({
 
   ssr: false,
   css: ["~/assets/css/main.css"],
+  icon: {
+    clientBundle: {
+      scan: {
+        globInclude: [
+          'app/components/layouts/AppSidebar.vue',
+          'app/layouts/dashboard.vue',
+        ],
+      },
+    },
+  },
 
   vite: {
     optimizeDeps: {

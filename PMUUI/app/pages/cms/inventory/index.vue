@@ -192,8 +192,8 @@ function openView(row: any) {
 </script>
 
 <template>
-  <div class="p-6">
-    <div class="flex justify-between mb-5">
+  <div class="min-w-0">
+    <div class="flex justify-between mb-6">
       <!-- <h1 class="text-2xl font-bold">Inventory</h1> -->
 
       <UButton
@@ -204,7 +204,7 @@ function openView(row: any) {
       </UButton>
     </div>
 
-    <div v-if="loading" class="flex items-center justify-center py-20">
+    <div v-if="loading" class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
 

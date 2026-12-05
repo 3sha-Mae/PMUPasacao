@@ -53,11 +53,11 @@ const crumbs = computed(() => {
 
 <template>
   <nav class="text-sm text-slate-500">
-    <ul class="flex flex-wrap items-center gap-1.5">
+    <ul class="flex flex-wrap items-center gap-2">
       <li
         v-for="(crumb, index) in crumbs"
         :key="crumb.to"
-        class="flex items-center gap-1.5"
+        class="flex items-center gap-2"
       >
         <span v-if="index">/</span>
 

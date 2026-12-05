@@ -10,14 +10,6 @@ definePageMeta({
   layout: "dashboard",
 });
 
-const LEAD_TIME_DAYS = 7;
-const SAFETY_STOCK = 5;
-
-function computeMinStock(usage: number): number {
-  if (!usage || usage <= 0) return 0;
-  return Math.ceil(usage * LEAD_TIME_DAYS) + SAFETY_STOCK;
-}
-
 const route = useRoute()
 const id = route.params.id
 const { can } = usePermissions()
@@ -31,6 +23,7 @@ const loading = ref(true)
 const showAddStock = ref(false)
 const showDeductStock = ref(false)
 const stockQty = ref(1)
+const deductionReason = ref('')
 
 onMounted(async () => {
   loading.value = true
@@ -46,40 +39,38 @@ async function remove() {
 }
 
 async function submitAddStock() {
-  const usage = Number(item.value?.average_daily_usage ?? 0);
-  const autoMinStock = computeMinStock(usage);
   await apiFetch(`/v1/inventory/items/${id}/add-stock`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ quantity: stockQty.value, minimum_stock: autoMinStock }),
+    body: JSON.stringify({ quantity: stockQty.value }),
     parseJson: true,
     throwOnError: true,
   })
   showAddStock.value = false
   stockQty.value = 1
   item.value = (await apiFetch(`/v1/inventory/items/${id}`, { parseJson: true })).data
-  itemLogs.value = ((await apiFetch(`/v1/inventory/items/${id}/logs`, { parseJson: true })) as any[]).data
+  itemLogs.value = (await apiFetch(`/v1/inventory/items/${id}/logs`, { parseJson: true })) as any[]
 }
 
 async function submitDeductStock() {
-  const usage = Number(item.value?.average_daily_usage ?? 0);
-  const autoMinStock = computeMinStock(usage);
+  if (!deductionReason.value) return
   await apiFetch(`/v1/inventory/items/${id}/deduct-stock`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ quantity: stockQty.value, minimum_stock: autoMinStock }),
+    body: JSON.stringify({ quantity: stockQty.value, deduction_reason: deductionReason.value }),
     parseJson: true,
     throwOnError: true,
   })
   showDeductStock.value = false
   stockQty.value = 1
+  deductionReason.value = ''
   item.value = (await apiFetch(`/v1/inventory/items/${id}`, { parseJson: true })).data
   itemLogs.value = (await apiFetch(`/v1/inventory/items/${id}/logs`, { parseJson: true })) as any[]
 }
 </script>
 
 <template>
-  <div class="p-6 space-y-5">
+  <div class="pmu-page">
     <UButton icon="i-lucide-arrow-left" variant="ghost" to="/inventory/inventory-list"> Back </UButton>
 
     <div v-if="item" class="space-y-6">
@@ -117,6 +108,14 @@ async function submitDeductStock() {
         </UCard>
       </div>
 
+      <UCard>
+        <template #header>Recommended action</template>
+        <p class="font-semibold text-highlighted">{{ item.recommended_action }}</p>
+        <p class="mt-1 text-sm text-muted">
+          {{ item.quantity }} {{ item.unit }} on hand · Minimum stock {{ item.minimum_stock }} {{ item.unit }}.
+        </p>
+      </UCard>
+
       <div class="grid gap-4 sm:grid-cols-3">
         <UCard>
           <template #header> Minimum Stock </template>
@@ -146,11 +145,11 @@ async function submitDeductStock() {
 
       <UCard v-if="showAddStock">
         <template #header> Add Stock </template>
-        <UForm @submit="submitAddStock">
+        <UForm class="pmu-form" @submit="submitAddStock">
           <UFormField label="Quantity" required>
-            <UInput type="number" v-model="stockQty" :min="1" />
+            <UInput type="number" v-model="stockQty" :min="1" class="w-full" />
           </UFormField>
-          <div class="flex gap-2 mt-4">
+          <div class="flex flex-wrap gap-2">
             <UButton type="submit"> Confirm </UButton>
             <UButton variant="ghost" @click="showAddStock = false"> Cancel </UButton>
           </div>
@@ -159,11 +158,20 @@ async function submitDeductStock() {
 
       <UCard v-if="showDeductStock">
         <template #header> Deduct Stock </template>
-        <UForm @submit="submitDeductStock">
+        <UForm class="pmu-form" @submit="submitDeductStock">
           <UFormField label="Quantity" required>
-            <UInput type="number" v-model="stockQty" :min="1" />
+            <UInput type="number" v-model="stockQty" :min="1" class="w-full" />
           </UFormField>
-          <div class="flex gap-2 mt-4">
+          <div class="grid gap-2 text-sm">
+            <label for="deduction-reason">Reason</label>
+            <select id="deduction-reason" v-model="deductionReason" required class="pmu-field">
+              <option disabled value="">Choose a reason</option>
+              <option value="operations">Issued for operations</option>
+              <option value="damage">Damaged or discarded</option>
+              <option value="adjustment">Stock count adjustment</option>
+            </select>
+          </div>
+          <div class="flex flex-wrap gap-2">
             <UButton type="submit" color="error"> Confirm </UButton>
             <UButton variant="ghost" @click="showDeductStock = false"> Cancel </UButton>
           </div>
@@ -180,9 +188,10 @@ async function submitDeductStock() {
             return h(UBadge, { color, variant: 'subtle' }, () => action)
           }},
           { accessorKey: 'quantity_changed', header: 'Qty Changed', meta: { class: { th: 'text-right', td: 'text-right font-mono' } } },
+          { accessorKey: 'deduction_reason', header: 'Reason', cell: ({ row }) => row.original.deduction_reason ?? '—' },
           { accessorKey: 'user', header: 'User', cell: ({ row }) => row.original.user?.name ?? '-' },
           { accessorKey: 'created_at', header: 'Date', cell: ({ row }) => new Date(row.original.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) },
-        ]" :pagination-options="{ getPaginationRowModel: getPaginationRowModel() }" v-model:pagination="tablePagination">
+        ]" :pagination-options="{ getPaginationRowModel: getPaginationRowModel() }" :pagination="tablePagination">
         </UTable>
 
         <div class="flex items-center justify-between mt-4">
@@ -200,7 +209,7 @@ async function submitDeductStock() {
       </UCard>
     </div>
 
-    <div v-else class="flex items-center justify-center py-20">
+    <div v-else class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
   </div>

@@ -120,13 +120,13 @@ const columns: TableColumn<Status>[] = [
 </script>
 
 <template>
-  <div class="p-6 space-y-5">
+  <div class="pmu-page">
     <div class="flex justify-between">
       <h1 class="text-2xl font-bold">Statuses</h1>
       <UButton v-if="can('create statuses')" icon="i-lucide-plus" @click="openCreate"> Add Status </UButton>
     </div>
 
-     <div v-if="loading" class="flex items-center justify-center py-20">
+     <div v-if="loading" class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
 

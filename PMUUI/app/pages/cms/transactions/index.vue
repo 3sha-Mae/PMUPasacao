@@ -105,14 +105,14 @@ const columns: TableColumn<Transactions>[] = [
 </script>
 
 <template>
-  <div class="p-6">
-    <div class="flex justify-between mb-5">
+  <div class="min-w-0">
+    <div class="flex justify-between mb-6">
       <h1 class="text-2xl font-bold">Transactions</h1>
 
       <UButton v-if="can('create transactions')" to="/cms/transactions/create"> Add Transaction </UButton>
     </div>
 
-    <div v-if="loading" class="flex items-center justify-center py-20">
+    <div v-if="loading" class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
 

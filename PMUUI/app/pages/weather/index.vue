@@ -98,7 +98,7 @@ async function load() {
 </script>
 
 <template>
-  <div class="p-6 space-y-5">
+  <div class="pmu-page">
     <div class="flex justify-between">
       <div>
         <!-- <h1 class="text-2xl font-bold">Weather Data</h1> -->
@@ -117,7 +117,7 @@ async function load() {
       </UButton>
     </div>
 
-    <div v-if="loading" class="flex items-center justify-center py-20">
+    <div v-if="loading" class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
 

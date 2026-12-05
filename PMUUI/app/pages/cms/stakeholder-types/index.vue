@@ -143,7 +143,7 @@ const columns: TableColumn<StakeholderType>[] = [
 </script>
 
 <template>
-  <div class="p-6 space-y-5">
+  <div class="pmu-page">
     <div class="flex justify-between">
       <h1 class="text-2xl font-bold">Stakeholder Types</h1>
       <UButton
@@ -155,7 +155,7 @@ const columns: TableColumn<StakeholderType>[] = [
       </UButton>
     </div>
 
-    <div v-if="loading" class="flex items-center justify-center py-20">
+    <div v-if="loading" class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
 
@@ -230,10 +230,10 @@ const columns: TableColumn<StakeholderType>[] = [
       </template>
       <template #body>
         <div class="space-y-4">
-          <UFormField label="Name" class="mb-3">
+          <UFormField label="Name" class="mb-4">
             <UInput v-model="form.name" :disabled="viewing" class="w-full" />
           </UFormField>
-          <UFormField label="Description" class="mb-3">
+          <UFormField label="Description" class="mb-4">
             <UTextarea
               v-model="form.description"
               :disabled="viewing"

@@ -168,7 +168,7 @@ const columns: TableColumn<Setting>[] = [
 </script>
 
 <template>
-  <div class="p-6 space-y-5">
+  <div class="pmu-page">
     <div class="flex justify-between">
       <h1 class="text-2xl font-bold">Settings</h1>
       <UButton
@@ -180,7 +180,7 @@ const columns: TableColumn<Setting>[] = [
       </UButton>
     </div>
 
-    <div v-if="loading" class="flex items-center justify-center py-20">
+    <div v-if="loading" class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
 
@@ -251,18 +251,18 @@ const columns: TableColumn<Setting>[] = [
       <template #body>
         <div class="space-y-4">
           <div class="flex">
-            <UFormField label="Key" class="mb-3 me-3">
+            <UFormField label="Key" class="mb-4 me-4">
               <UInput
                 v-model="form.key"
                 :disabled="viewing || !!editing"
                 class="w-full"
               />
             </UFormField>
-            <UFormField label="Value" class="mb-3">
+            <UFormField label="Value" class="mb-4">
               <UInput v-model="form.value" :disabled="viewing" class="w-full" />
             </UFormField>
           </div>
-          <UFormField label="Type" class="mb-3">
+          <UFormField label="Type" class="mb-4">
             <USelect
               v-model="form.type"
               :items="typeOptions"
@@ -270,7 +270,7 @@ const columns: TableColumn<Setting>[] = [
               class="w-full"
             />
           </UFormField>
-          <UFormField label="Description" class="mb-3">
+          <UFormField label="Description" class="mb-4">
             <UTextarea
               v-model="form.description"
               :disabled="viewing"

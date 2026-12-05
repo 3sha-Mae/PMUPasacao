@@ -81,13 +81,13 @@ function goToForgotPassword() {
 </script>
 
 <template>
-  <div class="p-6 max-w-2xl space-y-6">
+  <div class="pmu-page max-w-2xl">
     <div>
       <h1 class="text-2xl font-bold">Settings</h1>
       <p class="text-slate-500">Manage port profile and fee configuration.</p>
     </div>
 
-    <div v-if="loading" class="flex items-center justify-center py-20">
+    <div v-if="loading" class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
 
@@ -113,7 +113,7 @@ function goToForgotPassword() {
 
       <UCard>
         <template #header> Security </template>
-        <UFormField label="Change Password" class="mb-3">
+        <UFormField label="Change Password" class="mb-4">
           <UButton
             variant="outline"
             color="primary"
@@ -127,7 +127,7 @@ function goToForgotPassword() {
             </p>
           </template>
         </UFormField>
-        <!-- <UFormField label="Forgot Password" class="mb-3">
+        <!-- <UFormField label="Forgot Password" class="mb-4">
           <UButton variant="outline" color="neutral" @click="goToForgotPassword">
             Request Reset Link
           </UButton>

@@ -45,54 +45,56 @@ function save() {
 </script>
 
 <template>
-  <div class="p-6 max-w-xl">
-    <h1 class="text-2xl font-bold mb-5">Add Inventory Item</h1>
+  <div class="max-w-xl">
+    <h1 class="text-2xl font-bold mb-8">Add Inventory Item</h1>
 
-    <UForm :state="form" @submit="save">
+    <UForm :state="form" class="pmu-form" @submit="save">
       <UFormField label="Item Name">
-        <UInput v-model="form.item_name" />
+        <UInput v-model="form.item_name" class="w-full" />
       </UFormField>
 
       <UFormField label="Category">
-        <UInput v-model="form.category" />
+        <UInput v-model="form.category" class="w-full" />
       </UFormField>
 
       <UFormField label="Category Type">
         <USelect
           v-model="form.category_type"
           :items="['equipment', 'materials', 'supplies']"
+          class="w-full"
         />
       </UFormField>
 
       <UFormField label="Quantity">
-        <UInput type="number" v-model="form.quantity" />
+        <UInput type="number" v-model="form.quantity" class="w-full" />
       </UFormField>
 
       <UFormField label="Unit">
-        <UInput v-model="form.unit" />
+        <UInput v-model="form.unit" class="w-full" />
       </UFormField>
 
       <UFormField label="Minimum Stock (Auto-Calculated)">
-        <UInput type="number" v-model="form.minimum_stock" :disabled="true" />
-        <p class="text-xs text-slate-500 mt-1">Min Stock = ceil(Avg Daily Usage × 7 days) + 5 safety stock</p>
+        <UInput type="number" v-model="form.minimum_stock" :disabled="true" class="w-full" />
+        <p class="mt-1 text-xs text-(--pmu-color-muted)">Min Stock = ceil(Avg Daily Usage × 7 days) + 5 safety stock</p>
       </UFormField>
 
       <UFormField label="Restock Quantity">
-        <UInput type="number" v-model="form.reorder_quantity" />
+        <UInput type="number" v-model="form.reorder_quantity" class="w-full" />
       </UFormField>
 
       <UFormField label="Average Daily Usage">
-        <UInput type="number" step="0.01" v-model="form.average_daily_usage" />
+        <UInput type="number" step="0.01" v-model="form.average_daily_usage" class="w-full" />
       </UFormField>
 
       <UFormField label="Status">
         <USelect
           v-model="form.status"
           :items="['available', 'inactive', 'damaged']"
+          class="w-full"
         />
       </UFormField>
 
-      <UButton type="submit"> Save </UButton>
+      <div><UButton type="submit"> Save </UButton></div>
     </UForm>
   </div>
 </template>

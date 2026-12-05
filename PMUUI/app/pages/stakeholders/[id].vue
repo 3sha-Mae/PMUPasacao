@@ -24,7 +24,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="p-6 max-w-2xl space-y-5">
+  <div class="pmu-page max-w-2xl">
     <UButton icon="i-lucide-arrow-left" variant="ghost" to="/stakeholders">
       Back
     </UButton>
