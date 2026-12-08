@@ -347,7 +347,7 @@ const userStatus = ref<SelectItem[]>([
     <div class="flex items-center justify-between">
       <div>
         <!-- <h1 class="text-2xl font-bold">Access Control</h1> -->
-        <p class="text-sm text-slate-500">
+        <p class="text-sm text-muted">
           Manage roles, permissions and user access.
         </p>
       </div>
@@ -428,11 +428,11 @@ const userStatus = ref<SelectItem[]>([
 
       <div class="flex items-center justify-between mt-4">
         <div class="flex items-center gap-2">
-          <span class="text-sm text-slate-500">Rows per page:</span>
+          <span class="text-sm text-muted">Rows per page:</span>
           <USelect v-model="rolePageSize" :items="[5, 10, 20, 30, 50]" class="w-20" />
         </div>
         <div class="flex items-center gap-2">
-          <span class="text-sm text-slate-500">Go to page:</span>
+          <span class="text-sm text-muted">Go to page:</span>
           <UInput v-model="roleGoToPageInput" type="number" :min="1" :max="roleTotalPages" class="w-16"
             @keyup.enter="roleHandleGoToPage" />
           <UButton size="sm" @click="roleHandleGoToPage">Go</UButton>
@@ -506,11 +506,11 @@ const userStatus = ref<SelectItem[]>([
 
       <div class="flex items-center justify-between mt-4">
         <div class="flex items-center gap-2">
-          <span class="text-sm text-slate-500">Rows per page:</span>
+          <span class="text-sm text-muted">Rows per page:</span>
           <USelect v-model="userPageSize" :items="[5, 10, 20, 30, 50]" class="w-20" />
         </div>
         <div class="flex items-center gap-2">
-          <span class="text-sm text-slate-500">Go to page:</span>
+          <span class="text-sm text-muted">Go to page:</span>
           <UInput v-model="userGoToPageInput" type="number" :min="1" :max="userTotalPages" class="w-16"
             @keyup.enter="userHandleGoToPage" />
           <UButton size="sm" @click="userHandleGoToPage">Go</UButton>

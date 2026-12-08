@@ -3,10 +3,12 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\FeeType;
 use App\Models\InventoryItem;
 use App\Models\RevenueHistory;
 use App\Models\Stakeholder;
 use App\Models\Transaction;
+use App\Services\ActualCollections;
 use Carbon\CarbonImmutable;
 use Carbon\WeekDay;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -23,16 +25,16 @@ class DashboardController extends Controller
         $now = now('Asia/Manila')->toImmutable();
         $today = $now->toDateString();
         $tomorrow = $now->addDay()->toDateString();
-        $revenue = Transaction::query()->completed()
-            ->where('transaction_date', '>=', $now->startOfYear()->toDateString())
-            ->where('transaction_date', '<', $tomorrow)
+        $revenue = app(ActualCollections::class)->days()
+            ->where('revenue_date', '>=', $now->startOfYear()->toDateString())
+            ->where('revenue_date', '<', $tomorrow)
             ->selectRaw(
-                'SUM(CASE WHEN transaction_date >= ? THEN total_amount ELSE 0 END) AS today_revenue,
-                 SUM(CASE WHEN transaction_date >= ? THEN total_amount ELSE 0 END) AS monthly_revenue,
-                 SUM(total_amount) AS yearly_revenue',
+                'SUM(CASE WHEN revenue_date >= ? THEN total_revenue ELSE 0 END) AS today_revenue,
+                 SUM(CASE WHEN revenue_date >= ? THEN total_revenue ELSE 0 END) AS monthly_revenue,
+                 SUM(total_revenue) AS yearly_revenue',
                 [$today, $now->startOfMonth()->toDateString()]
             )
-            ->toBase()->first();
+            ->first();
 
         $latestWeather = DB::table('weather_data')
             ->orderByDesc('weather_date')
@@ -47,8 +49,8 @@ class DashboardController extends Controller
                 ->where('transaction_date', '<', $tomorrow)->count(),
             'active_stakeholders' => Stakeholder::where('status', 'active')->count(),
             'low_stock_items' => InventoryItem::where(function ($q) {
-                $q->whereRaw('quantity <= minimum_stock')
-                  ->orWhere('status', 'damaged');
+                $q->where(fn ($stock) => $stock->withStockStatus('low_stock'))
+                  ->orWhere(fn ($stock) => $stock->withStockStatus('out_of_stock'));
             })->count(),
             'latest_weather' => $latestWeather ? [
                 'weather_date' => $latestWeather->weather_date,
@@ -73,29 +75,163 @@ class DashboardController extends Controller
 
     public function revenueBreakdown(Request $request)
     {
-        $year = $request->query('year');
-        $month = $request->query('month');
+        $period = $request->validate([
+            'year' => 'nullable|integer|between:1900,9999',
+            'month' => 'nullable|integer|between:1,12',
+        ]);
 
-        $query = $this->revenueByFeeSource();
+        $query = $this->displayedRevenueByFeeSource();
 
-        if ($year) {
-            $query->whereYear('transactions.transaction_date', $year);
+        if (isset($period['year'])) {
+            $query->whereYear('revenue_date', $period['year']);
         }
-        if ($month) {
-            $query->whereMonth('transactions.transaction_date', $month);
+        if (isset($period['month'])) {
+            $query->whereMonth('revenue_date', $period['month']);
         }
 
         return response()->json($query->get());
     }
 
+    public function recommendServiceActions(Request $request)
+    {
+        $period = $request->validate([
+            'year' => 'nullable|required_with:month|integer|between:1900,9998',
+            'month' => 'nullable|required_with:year|integer|between:1,12',
+        ]);
+        $today = CarbonImmutable::today('Asia/Manila');
+        $currentMonth = $today->startOfMonth();
+        $start = isset($period['year'], $period['month'])
+            ? CarbonImmutable::createMidnightDate((int) $period['year'], (int) $period['month'], 1, 'Asia/Manila')
+            : $currentMonth;
+
+        $currentThrough = $start->eq($currentMonth)
+            ? app(ActualCollections::class)->days()
+                ->whereBetween('revenue_date', [$currentMonth->toDateString(), $today->toDateString()])
+                ->max('revenue_date')
+            : null;
+        if (!isset($period['month']) && !$currentThrough) {
+            $start = $currentMonth->subMonth();
+        }
+
+        $nextMonth = $start->addMonth();
+        $closed = $today->gte($nextMonth);
+        $historyMonths = collect([$start->subMonthsNoOverflow(2), $start->subMonthNoOverflow()]);
+        $periodDetails = [
+            'period' => $start->format('F Y'),
+            'period_key' => $start->format('Y-m'),
+            'closed' => $closed,
+            'history_periods' => $historyMonths->map(fn ($month) => $month->format('F Y'))->all(),
+        ];
+        if (!$closed && !$currentThrough) {
+            return response()->json([
+                ...$periodDetails, 'through' => null, 'services' => [],
+            ]);
+        }
+
+        $matchedDays = $closed ? null : min(
+            CarbonImmutable::parse($currentThrough, $today->timezone)->day,
+            $historyMonths->min('daysInMonth'),
+        );
+        $through = $closed ? $nextMonth->subDay() : $start->addDays($matchedDays - 1);
+        $selected = $this->serviceRevenueBetween($start, $through);
+        $history = $historyMonths->map(fn ($month) => $this->serviceRevenueBetween(
+            $month, $closed ? $month->endOfMonth() : $month->addDays($matchedDays - 1)
+        ));
+        $hasComparablePeriods = $history->every(fn ($month) => $month->isNotEmpty());
+
+        $actions = [
+            'Rental' => [
+                'Promote vacant spaces and follow up with interested renters.',
+                'Keep spaces maintained and follow up on rent payments.',
+            ],
+            'Entrance' => [
+                'Check that staff record and collect all applicable visitor and vehicle fees.',
+                'Continue monitoring entrances and collecting applicable fees.',
+            ],
+            'Parking' => [
+                'Organize parking areas and record and collect fees from chargeable vehicles.',
+                'Keep parking organized and monitor fee collection.',
+            ],
+            'Storage' => [
+                'Tell customers which storage spaces are available for temporary use.',
+                'Keep storage areas clean and safe and record fees consistently.',
+            ],
+            'Usage' => [
+                'Coordinate vessel arrivals and departures and verify vessel details and fee collection.',
+                'Continue coordinating with operators and checking usage fees.',
+            ],
+            'Wharfage' => [
+                'Coordinate with cargo owners and verify cargo weights before collecting fees.',
+                'Continue monitoring cargo and recording weights and fees accurately.',
+            ],
+            'Fish Unloading' => [
+                'Coordinate with vessel, trader, and truck operators and count chargeable tubs.',
+                'Keep unloading organized and verify tub counts and fees.',
+            ],
+            'Auxiliary Invoice' => [
+                'Remind fish traders and buyers to secure required invoices before transport.',
+                'Keep invoice processing timely and verify invoices and fees.',
+            ],
+            'Accreditation' => [
+                'Remind new and existing stakeholders about registration and renewal.',
+                'Continue renewal reminders and keep stakeholder records current.',
+            ],
+        ];
+
+        $services = collect($actions)->map(function (array $recommendations, string $service) use ($selected, $history, $hasComparablePeriods) {
+            $actual = $selected->isEmpty() ? null : round((float) $selected->get($service, 0), 2);
+            $baseline = $hasComparablePeriods
+                ? round($history->avg(fn ($month) => (float) $month->get($service, 0)), 2) : null;
+
+            $status = match (true) {
+                $actual === null || $baseline === null || $baseline <= 0 => 'Insufficient history',
+                $actual < $baseline => 'Improve',
+                default => 'Maintain',
+            };
+
+            return [
+                'service' => $service,
+                'revenue' => $actual,
+                'baseline' => $baseline,
+                'status' => $status,
+                'action' => match ($status) {
+                    'Improve' => $recommendations[0],
+                    'Maintain' => $recommendations[1],
+                    default => match (true) {
+                        $actual === null => 'Verify and record this month’s fee collections before assessing performance.',
+                        $baseline === null => 'Reconcile fee collections for the two comparison months.',
+                        default => 'Verify whether the service had no collections in the previous two months.',
+                    },
+                },
+            ];
+        })->values();
+
+        return response()->json([
+            ...$periodDetails,
+            'through' => $through->toDateString(),
+            'services' => $services,
+        ]);
+    }
+
+    private function serviceRevenueBetween(CarbonImmutable $start, CarbonImmutable $end): \Illuminate\Support\Collection
+    {
+        return $this->revenueByFeeSource()
+            ->where('revenue_date', '>=', $start->toDateString())
+            ->where('revenue_date', '<', $end->addDay()->toDateString())
+            ->pluck('amount', 'source');
+    }
+
     private function revenueByFeeSource(): Builder
     {
-        return DB::table('transaction_items')
-            ->join('fee_types', 'fee_types.id', '=', 'transaction_items.fee_type_id')
-            ->join('transactions', 'transactions.id', '=', 'transaction_items.transaction_id')
-            ->selectRaw('fee_types.fee_name as source, SUM(transaction_items.subtotal) as amount, COUNT(*) as count')
-            ->groupBy('fee_types.fee_name')
-            ->orderBy('fee_types.fee_name');
+        return app(ActualCollections::class)->byFee();
+    }
+
+    private function displayedRevenueByFeeSource(): Builder
+    {
+        return $this->revenueByFeeSource()->where(function (Builder $query) {
+            $query->whereYear('revenue_date', '<>', 2026)
+                ->orWhereNotIn(DB::raw('LOWER(TRIM(source))'), FeeType::RETIRED_RECORDING_FEES);
+        });
     }
 
     public function compareRevenue(Request $request)
@@ -135,11 +271,11 @@ class DashboardController extends Controller
         $daily = [];
         foreach ($periods as $key => $period) {
             $end = $matchedDays === null ? $period['end'] : $period['start']->addDays($matchedDays);
-            $rows = $this->revenueByFeeSource()
-                ->selectRaw('DATE(transactions.transaction_date) as day')
-                ->groupByRaw('DATE(transactions.transaction_date)')
-                ->where('transactions.transaction_date', '>=', $period['start']->toDateString())
-                ->where('transactions.transaction_date', '<', $end->toDateString())
+            $rows = $this->displayedRevenueByFeeSource()
+                ->selectRaw('revenue_date as day')
+                ->groupByRaw('revenue_date')
+                ->where('revenue_date', '>=', $period['start']->toDateString())
+                ->where('revenue_date', '<', $end->toDateString())
                 ->get();
             $sources[$key] = $rows->groupBy('source')->map(fn ($days) => (object) [
                 'amount' => round($days->sum('amount'), 2),
@@ -196,21 +332,17 @@ class DashboardController extends Controller
         $month = $request->query('month');
         $year = $request->query('year');
 
-        $query = DB::table('transaction_items')
-            ->join('fee_types', 'fee_types.id', '=', 'transaction_items.fee_type_id')
-            ->join('transactions', 'transactions.id', '=', 'transaction_items.transaction_id');
+        $query = $this->revenueByFeeSource();
 
         if ($type === 'daily' && $date) {
-            $query->whereDate('transactions.transaction_date', $date);
+            $query->whereDate('revenue_date', $date);
         } elseif ($type === 'monthly' && $month) {
-            $query->whereMonth('transactions.transaction_date', $month);
+            $query->whereMonth('revenue_date', $month);
         } elseif ($type === 'yearly' && $year) {
-            $query->whereYear('transactions.transaction_date', $year);
+            $query->whereYear('revenue_date', $year);
         }
 
-        $query->selectRaw('fee_types.fee_name as source, SUM(transaction_items.subtotal) as amount, COUNT(*) as count');
-
-        $rows = $query->groupBy('fee_types.fee_name')->get();
+        $rows = $query->get();
 
         // Generate Excel file using PhpSpreadsheet
         $spreadsheet = new Spreadsheet();
@@ -244,20 +376,11 @@ class DashboardController extends Controller
             default => "transaction-report.xlsx"
         };
 
-        // Return as Excel file download
-        $headers = [
-            'Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Content-Disposition: attachment; filename="' . $filename . '"',
-            'Cache-Control: max-age=0',
-        ];
-
-        $writer = new Xlsx($spreadsheet);
-        $response = $writer->stream('php://output');
-        foreach ($headers as $header) {
-            $response->header(explode(':', $header)[0], explode(':', $header)[1]);
-        }
-
-        return $response;
+        return response()->streamDownload(
+            fn () => (new Xlsx($spreadsheet))->save('php://output'),
+            $filename,
+            ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
+        );
     }
 
     public function inventorySummary()

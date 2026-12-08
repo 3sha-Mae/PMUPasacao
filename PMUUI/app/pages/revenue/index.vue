@@ -6,7 +6,6 @@ import { getPaginationRowModel } from "@tanstack/vue-table";
 import { useTablePagination } from "~/composables/useTablePagination";
 import { useRouteRefresh } from "~/composables/useRouteRefresh";
 import Loading from "~/components/Loading.vue";
-import RevenuePeriodComparison from "~/components/RevenuePeriodComparison.vue";
 
 definePageMeta({
   layout: "dashboard",
@@ -25,17 +24,9 @@ type RevenueSource = {
   count: number;
 };
 
-type RevenueSummary = {
-  total_revenue: number;
-  transactions: number;
-  money_out: number | null;
-  profit: number | null;
-};
-
 const revenue = ref<RevenueSource[]>([]);
 const loading = ref(true);
 const error = ref("");
-const summary = ref<RevenueSummary | null>(null);
 let requestId = 0;
 const {
   page,
@@ -45,7 +36,7 @@ const {
   tablePagination,
   totalPages,
   handleGoToPage,
-} = useTablePagination(() => revenue.value.length);
+} = useTablePagination(() => revenue.value.length, 20);
 const selectedYear = ref<number | null>(null);
 const selectedMonth = ref<number | null>(null);
 const years = [
@@ -80,9 +71,12 @@ const periodLabel = computed(() => {
   return selectedYear.value ? String(selectedYear.value) : "All dates";
 });
 
+const revenueIncludes2026 = computed(() => selectedYear.value === null || selectedYear.value === 2026);
+const revenueTotalTitle = computed(() => revenueIncludes2026.value ? "Fee Revenue" : "Total Revenue");
 const totalRevenue = computed(() =>
   revenue.value.reduce((total, source) => total + Number(source.amount), 0),
 );
+const totalRevenueLabel = computed(() => currency(totalRevenue.value));
 const totalFeeItems = computed(() =>
   revenue.value.reduce((total, source) => total + Number(source.count), 0),
 );
@@ -103,16 +97,24 @@ const revenueSlices = computed(() => {
   let end = 0;
   return rankedRevenue.value.filter((row) => Number(row.amount) > 0).map((row) => {
     const start = end;
-    const length = (row.share ?? 0) * 100;
+    const share = row.share ?? 0;
+    const length = share * 100;
     end += length;
-    return { source: row.source, color: row.color, start, length };
+    return { source: row.source, color: row.color, start, length, share };
   });
 });
 const hoveredSource = ref<string | null>(null);
 const focusedSource = ref<string | null>(null);
 const selectedSource = ref<string | null>(null);
-const activeSlice = computed(() => hoveredSource.value ?? focusedSource.value ?? selectedSource.value);
+const activeSlice = computed(() => {
+  const source = hoveredSource.value ?? focusedSource.value ?? selectedSource.value;
+  return revenueSlices.value.find((slice) => slice.source === source);
+});
 const percentage = new Intl.NumberFormat("en-PH", { style: "percent", maximumFractionDigits: 1 });
+function formatShare(share: number | null) {
+  if (share === null) return "—";
+  return share > 0 && share < 0.001 ? `<${percentage.format(0.001)}` : percentage.format(share);
+}
 const countFormat = new Intl.NumberFormat("en-PH");
 
 const fetchRevenue = async (year: number | null, month: number | null) => {
@@ -126,23 +128,23 @@ const fetchRevenue = async (year: number | null, month: number | null) => {
   if (year) params.set("year", String(year));
   if (month) params.set("month", String(month));
   const query = params.size ? `?${params}` : "";
-  const [breakdown, totals] = await Promise.allSettled([
-    apiFetch<RevenueSource[]>(`/v1/dashboard/revenue-breakdown${query}`, { parseJson: true, throwOnError: true }),
-    apiFetch<RevenueSummary>(`/v1/revenue/summary${query}`, { parseJson: true }),
-  ]);
-  if (id !== requestId) return;
-  if (breakdown.status === "fulfilled") {
-    revenue.value = breakdown.value as RevenueSource[];
-  } else {
-    error.value = "Unable to load the fee breakdown for the selected period.";
+  try {
+    const breakdown = await apiFetch<RevenueSource[]>(`/v1/dashboard/revenue-breakdown${query}`, {
+      parseJson: true,
+      throwOnError: true,
+    });
+    if (id === requestId) revenue.value = breakdown as RevenueSource[];
+  } catch {
+    if (id === requestId) error.value = "Unable to load the fee breakdown for the selected period.";
+  } finally {
+    if (id === requestId) loading.value = false;
   }
-  summary.value = totals.status === "fulfilled" ? totals.value as RevenueSummary : null;
-  loading.value = false;
 };
 
 onMounted(() => {
-  fetchRevenue(selectedYear.value, selectedMonth.value);
-  registerRefresh(() => fetchRevenue(selectedYear.value, selectedMonth.value));
+  const refresh = () => fetchRevenue(selectedYear.value, selectedMonth.value);
+  refresh();
+  registerRefresh(refresh);
 });
 
 watch([selectedYear, selectedMonth], ([year, month]) => {
@@ -155,23 +157,24 @@ const columns: TableColumn<(typeof rankedRevenue.value)[number]>[] = [
   {
     accessorKey: "source",
     header: "Revenue Source",
+    meta: { class: { th: "w-[35%]", td: "whitespace-normal" } },
   },
   {
     accessorKey: "amount",
     header: "Amount",
-    meta: { class: { th: "text-right", td: "text-right font-mono" } },
+    meta: { class: { th: "w-1/4 text-right", td: "text-right tabular-nums" } },
     cell: ({ row }) => currency(Number(row.getValue("amount"))),
   },
   {
     accessorKey: "share",
     header: "Share",
     meta: { class: { th: "text-right", td: "text-right tabular-nums" } },
-    cell: ({ row }) => row.original.share === null ? "—" : percentage.format(row.original.share),
+    cell: ({ row }) => formatShare(row.original.share),
   },
   {
     accessorKey: "count",
     header: "Fee items",
-    meta: { class: { th: "text-right", td: "text-right font-mono" } },
+    meta: { class: { th: "text-right", td: "text-right tabular-nums" } },
     cell: ({ row }) => countFormat.format(row.original.count),
   },
 ];
@@ -209,8 +212,6 @@ const columns: TableColumn<(typeof rankedRevenue.value)[number]>[] = [
       </div>
     </div>
 
-    <RevenuePeriodComparison />
-
     <div v-if="loading" class="flex items-center justify-center py-12">
       <Loading size="48" color="#3b82f6" />
     </div>
@@ -219,9 +220,11 @@ const columns: TableColumn<(typeof rankedRevenue.value)[number]>[] = [
       <UAlert v-if="error" color="error" :title="error" />
       <div v-else class="grid gap-4 sm:grid-cols-3">
         <UCard>
-          <template #header>Total Revenue</template>
-          <p class="text-2xl font-bold text-highlighted">{{ currency(totalRevenue) }}</p>
-          <p class="text-sm text-muted">Sum of recorded fee amounts.</p>
+          <template #header>{{ revenueTotalTitle }}</template>
+          <p class="text-2xl font-bold text-highlighted">{{ totalRevenueLabel }}</p>
+          <p class="text-sm text-muted">
+            {{ revenueIncludes2026 ? 'Sum of displayed fees.' : 'Sum of recorded fee amounts.' }}
+          </p>
         </UCard>
         <UCard>
           <template #header>Total Fee Items</template>
@@ -233,70 +236,68 @@ const columns: TableColumn<(typeof rankedRevenue.value)[number]>[] = [
         </UCard>
       </div>
 
-      <UCard v-if="!error">
+      <UCard v-if="!error" class="@container/revenue">
         <template #header><h2 class="font-semibold text-highlighted">Revenue by Port Service</h2></template>
-        <div class="grid items-start gap-8 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <div class="min-w-0">
-            <UTable
-              class="pmu-data-table"
-              caption="Revenue by fee source, ranked by amount"
-              :data="rankedRevenue"
-              :columns="columns"
-              :pagination-options="paginationOptions"
-              :pagination="tablePagination"
-              :ui="{ caption: 'sr-only' }"
-              empty="No recorded fees for the selected period."
-              @hover="(_, row) => hoveredSource = row?.original.source ?? null"
-            >
-              <template #source-cell="{ row }">
-                <button
-                  v-if="revenueSlices.length && Number(row.original.amount) > 0"
-                  type="button"
-                  class="flex items-center gap-2 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-primary"
-                  :aria-pressed="selectedSource === row.original.source"
-                  @focus="focusedSource = row.original.source"
-                  @blur="focusedSource = null"
-                  @click="selectedSource = selectedSource === row.original.source ? null : row.original.source"
-                >
-                  <span class="size-3 shrink-0 rounded-sm" :style="{ backgroundColor: row.original.color }" aria-hidden="true" />
-                  {{ row.original.source }}
-                </button>
-                <span v-else>{{ row.original.source }}</span>
-              </template>
-            </UTable>
+        <div class="grid items-start gap-x-6 gap-y-4 @min-[56rem]/revenue:grid-cols-[minmax(0,11fr)_minmax(0,9fr)]">
+          <UTable
+            class="pmu-data-table min-w-0 @min-[56rem]/revenue:col-start-1 @min-[56rem]/revenue:row-start-1"
+            caption="Revenue by fee source, ranked by amount"
+            :data="rankedRevenue"
+            :columns="columns"
+            :pagination-options="paginationOptions"
+            :pagination="tablePagination"
+            :ui="{ caption: 'sr-only', th: 'px-4 py-3', td: 'px-4 py-2' }"
+            :empty="`No recorded fees for ${periodLabel === 'All dates' ? 'any date' : periodLabel}.`"
+            @hover="(_, row) => hoveredSource = row?.original.source ?? null"
+          >
+            <template #source-cell="{ row }">
+              <button
+                v-if="revenueSlices.length && Number(row.original.amount) > 0"
+                type="button"
+                class="flex items-center gap-2 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-primary"
+                :aria-pressed="selectedSource === row.original.source"
+                @focus="focusedSource = row.original.source"
+                @blur="focusedSource = null"
+                @click="selectedSource = selectedSource === row.original.source ? null : row.original.source"
+              >
+                <span class="size-3 shrink-0 rounded-sm" :style="{ backgroundColor: row.original.color }" aria-hidden="true" />
+                {{ row.original.source }}
+              </button>
+              <span v-else>{{ row.original.source }}</span>
+            </template>
+          </UTable>
 
-            <div v-if="revenue.length" class="pmu-pagination mt-4">
-              <div class="flex items-center gap-2">
-                <span class="text-sm text-slate-500">Rows per page:</span>
-                <USelect
-                  v-model="pageSize"
-                  :items="[5, 10, 20, 30, 50]"
-                  aria-label="Rows per page"
-                  class="w-20"
-                />
-              </div>
-              <div class="flex items-center gap-2">
-                <span class="text-sm text-slate-500">Go to page:</span>
-                <UInput
-                  v-model="goToPageInput"
-                  aria-label="Go to page"
-                  type="number"
-                  :min="1"
-                  :max="totalPages"
-                  class="w-16"
-                  @keyup.enter="handleGoToPage"
-                />
-                <UButton size="sm" @click="handleGoToPage">Go</UButton>
-              </div>
-              <UPagination
-                v-if="totalPages > 1"
-                :total="revenue.length"
-                v-model:page="page"
-                :items-per-page="pageSizeNumber"
+          <div v-if="revenue.length" class="pmu-pagination @min-[56rem]/revenue:col-start-1 @min-[56rem]/revenue:row-start-2">
+            <div class="flex items-center gap-2">
+              <span class="text-sm text-muted">Rows per page:</span>
+              <USelect
+                v-model="pageSize"
+                :items="[5, 10, 20, 30, 50]"
+                aria-label="Rows per page"
+                class="w-20"
               />
             </div>
+            <div class="flex items-center gap-2">
+              <span class="text-sm text-muted">Go to page:</span>
+              <UInput
+                v-model="goToPageInput"
+                aria-label="Go to page"
+                type="number"
+                :min="1"
+                :max="totalPages"
+                class="w-16"
+                @keyup.enter="handleGoToPage"
+              />
+              <UButton size="sm" @click="handleGoToPage">Go</UButton>
+            </div>
+            <UPagination
+              v-if="totalPages > 1"
+              :total="revenue.length"
+              v-model:page="page"
+              :items-per-page="pageSizeNumber"
+            />
           </div>
-          <div v-if="revenueSlices.length" class="relative mx-auto grid aspect-square w-full max-w-64 place-items-center" aria-hidden="true">
+          <div v-if="revenueSlices.length" class="revenue-donut relative mx-auto grid aspect-square w-full max-w-72 place-items-center @min-[56rem]/revenue:col-start-2 @min-[56rem]/revenue:row-start-1 @min-[56rem]/revenue:max-w-96 @min-[56rem]/revenue:self-center" aria-hidden="true">
             <svg viewBox="0 0 100 100" class="absolute inset-0 size-full" focusable="false">
               <circle
                 v-for="slice in revenueSlices"
@@ -307,44 +308,63 @@ const columns: TableColumn<(typeof rankedRevenue.value)[number]>[] = [
                 pathLength="100"
                 fill="none"
                 :stroke="slice.color"
-                :stroke-width="activeSlice === slice.source ? 17 : 13"
+                :stroke-width="activeSlice?.source === slice.source ? 17 : 13"
                 :stroke-dasharray="`${slice.length} 100`"
                 :stroke-dashoffset="-slice.start"
                 transform="rotate(-90 50 50)"
                 class="transition-[stroke-width] duration-150 motion-reduce:transition-none"
+                @pointerenter="hoveredSource = slice.source"
+                @pointerleave="hoveredSource = null"
               />
             </svg>
-            <div class="relative flex w-[58%] flex-col items-center gap-2 text-center">
-              <p class="break-all px-2 text-lg font-semibold tabular-nums text-highlighted">{{ currency(totalRevenue) }}</p>
-              <p class="text-sm text-muted">Total Revenue</p>
+            <div class="pointer-events-none relative flex w-[58%] flex-col items-center gap-1 bg-default text-center">
+              <template v-if="activeSlice">
+                <p class="revenue-donut-share whitespace-nowrap font-semibold leading-tight tabular-nums text-highlighted">
+                  {{ formatShare(activeSlice.share) }}
+                </p>
+                <div class="flex max-w-full items-center justify-center gap-1">
+                  <span class="size-2 shrink-0 rounded-sm border border-default" :style="{ backgroundColor: activeSlice.color }" />
+                  <p class="revenue-donut-caption line-clamp-2 leading-tight text-muted">{{ activeSlice.source }}</p>
+                </div>
+              </template>
+              <template v-else>
+                <p
+                  class="revenue-donut-total whitespace-nowrap font-semibold leading-tight tabular-nums text-highlighted"
+                  :style="{ '--revenue-label-length': totalRevenueLabel.length }"
+                >{{ totalRevenueLabel }}</p>
+                <p class="revenue-donut-caption whitespace-nowrap text-muted">{{ revenueTotalTitle }}</p>
+              </template>
             </div>
           </div>
-          <p v-else-if="revenue.length" class="text-sm text-muted">The chart requires a positive total and nonnegative source amounts.</p>
+          <p v-else-if="revenue.length" class="text-sm text-muted @min-[56rem]/revenue:col-start-2 @min-[56rem]/revenue:row-start-1">The chart requires a positive total and nonnegative source amounts.</p>
         </div>
+        <UButton
+          v-if="!revenue.length && selectedYear !== null && selectedMonth !== null"
+          class="mt-4"
+          color="neutral"
+          variant="outline"
+          @click="selectedMonth = null"
+        >Show all months in {{ selectedYear }}</UButton>
       </UCard>
 
-      <details class="rounded-lg border border-default bg-default p-4">
-        <summary class="cursor-pointer font-semibold text-highlighted">Operating expenses</summary>
-        <p class="mt-2 text-sm text-muted">Completed transactions and operating expenses for {{ periodLabel }}.</p>
-        <dl v-if="summary" class="mt-4 grid gap-4 sm:grid-cols-3">
-          <div>
-            <dt>Earned</dt>
-            <dd class="text-xl font-bold text-highlighted">{{ currency(summary.total_revenue) }}</dd>
-            <dd class="text-sm text-muted">From {{ summary.transactions }} completed transactions.</dd>
-          </div>
-          <div>
-            <dt>Released</dt>
-            <dd class="text-xl font-bold text-highlighted">{{ summary.money_out === null ? "Unavailable" : currency(summary.money_out) }}</dd>
-            <dd v-if="summary.money_out === null" class="text-sm text-muted">Expense totals are missing for this period.</dd>
-          </div>
-          <div>
-            <dt>Remaining</dt>
-            <dd class="text-xl font-bold text-highlighted">{{ summary.profit === null ? "Unavailable" : currency(summary.profit) }}</dd>
-            <dd v-if="summary.profit !== null && summary.profit < 0" class="text-sm text-muted">Expenses exceeded earnings for this period.</dd>
-          </div>
-        </dl>
-        <p v-else class="mt-2 text-sm text-muted">Unable to load the operating expense summary.</p>
-      </details>
     </div>
   </div>
 </template>
+
+<style scoped>
+.revenue-donut {
+  container-type: inline-size;
+}
+
+.revenue-donut-total {
+  font-size: min(1.125rem, calc(88cqw / var(--revenue-label-length)));
+}
+
+.revenue-donut-share {
+  font-size: min(1.25rem, 8cqw);
+}
+
+.revenue-donut-caption {
+  font-size: min(0.875rem, 5.5cqw);
+}
+</style>

@@ -1,31 +1,9 @@
 <template>
-  <div class="relative hidden lg:block">
-
-    
-    <img
-      src="/assets/images/pmu-login.png"
-      class="absolute inset-0 h-full w-full object-cover"
-    />
-    <!-- src="/images/fish-port.jpg" -->
-
-    <div
-      class="absolute inset-0 bg-gradient-to-r from-slate-900/60 to-slate-900/30"
-    />
-
-    <div
-      class="relative z-10 flex h-full flex-col justify-end p-12 text-white"
-    >
-
-      <h1 class="text-5xl font-bold">
-        Fish Port Operations
-      </h1>
-
-      <p class="mt-4 text-xl max-w-xl">
-        Revenue Forecasting, Transaction Management,
-        Inventory and Reports.
-      </p>
-
+  <div class="relative hidden lg:flex lg:items-end">
+    <img src="/assets/images/pmu-login.png" alt="" class="absolute inset-0 size-full object-cover" />
+    <div class="relative w-full space-y-2 p-8 text-white text-shadow-lg text-shadow-black/90 xl:p-12">
+      <p class="text-3xl font-bold xl:text-4xl">Fish Port Operations</p>
+      <p class="max-w-md text-base">Revenue forecasting, transactions, inventory, and reports.</p>
     </div>
-
   </div>
 </template>

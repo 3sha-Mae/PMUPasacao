@@ -1,39 +1,40 @@
 <script setup lang="ts">
 import { ref, onMounted } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { useRoute } from "vue-router";
 import { useToast } from "#imports";
 import { apiFetch } from "~/composables/useApiFetch";
 
 const route = useRoute();
-const router = useRouter();
 const toast = useToast();
 
 const email = ref("");
 const loading = ref(false);
+const submitted = ref(false);
 
 onMounted(() => {
-  if (route.query.email) {
-    email.value = route.query.email as string;
+  if (typeof route.query.email === "string") {
+    email.value = route.query.email;
   }
 });
 
 const handleSubmit = async () => {
-  if (!email.value) {
+  if (loading.value) return;
+  if (!email.value.trim()) {
     toast.add({ title: "Error", description: "Enter your email address.", color: "error" });
     return;
   }
 
   loading.value = true;
+  submitted.value = false;
   try {
     await apiFetch("/v1/auth/forgot-password", {
       method: "POST",
-      body: JSON.stringify({ email: email.value }),
+      body: JSON.stringify({ email: email.value.trim() }),
       headers: { "Content-Type": "application/json" },
       parseJson: true,
       throwOnError: true,
     });
-    toast.add({ title: "Email sent", description: "If the email exists, a reset link has been sent.", color: "success" });
-    router.push("/");
+    submitted.value = true;
   } catch (err: any) {
     const message = err?.body?.message ?? "Unable to send reset email.";
     toast.add({ title: "Error", description: message, color: "error" });
@@ -44,31 +45,28 @@ const handleSubmit = async () => {
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-md">
-    <div class="mb-4">
-      <UButton icon="i-lucide-arrow-left" class="border border-primary bg-white text-primary" to="/">Back</UButton>
+  <section class="space-y-6">
+    <NuxtLink to="/" class="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary hover:underline">
+      <UIcon name="i-lucide-arrow-left" class="size-4" aria-hidden="true" />
+      Back to Sign In
+    </NuxtLink>
+    <div class="space-y-2">
+      <h1 class="text-2xl font-bold text-highlighted sm:text-3xl">Forgot Password</h1>
+      <p class="text-sm text-muted">Enter the email address you use to sign in.</p>
     </div>
 
-    <h2 class="mb-2 text-3xl font-bold text-slate-800">Forgot Password</h2>
-    <p class="mb-8 text-slate-500">Enter your email and we'll send you a reset link.</p>
-
-    <UForm @submit.prevent="handleSubmit" class="w-full" :disabled="loading">
-      <UFormField label="Email" class="text-xl">
-        <UInput v-model="email" icon="i-lucide-user" size="xl" color="secondary" placeholder="Email"
-          :ui="{ base: 'text-lg px-4 py-4' }" class="w-full mb-4" type="email" />
+    <UForm class="space-y-4" :disabled="loading" @submit.prevent="handleSubmit">
+      <UFormField label="Email">
+        <UInput
+          v-model="email" type="email" autocomplete="email" size="lg" required
+          placeholder="Email" class="w-full" @update:model-value="submitted = false"
+        />
       </UFormField>
-
-      <UButton type="submit" block size="xl" variant="outline" color="neutral"
-        class="h-16 rounded-xl text-xl font-semibold mt-6" :loading="loading">
-        Send Reset Link
-      </UButton>
+      <UButton type="submit" block size="lg" class="min-h-11" :loading="loading">Send Reset Link</UButton>
+      <p v-if="submitted" role="status" class="text-sm text-muted">
+        If an account matches that email, check your inbox and spam folder for a reset link.
+      </p>
     </UForm>
 
-    <div class="mt-6 text-center">
-      <p class="text-slate-500">
-        Remember your password?
-        <UButton variant="link" color="primary" size="sm" to="/"> Sign in </UButton>
-      </p>
-    </div>
-  </div>
+  </section>
 </template>

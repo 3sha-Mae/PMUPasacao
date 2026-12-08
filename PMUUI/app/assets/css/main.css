@@ -31,9 +31,11 @@
   --color-slate-950: #1a1e23;
 }
 
-/* Override the default sans font family */
+/* Use the app font in both text and data views. */
 :root {
   --font-sans: 'Poppins', sans-serif;
+  --font-mono: var(--font-sans);
+  --ui-primary: #2e4c6c;
   --ui-success: #17395C;
   --pmu-color-background: var(--ui-bg-elevated);
   --pmu-color-surface: var(--ui-bg);
@@ -59,6 +61,19 @@
 }
 
 .dark {
+  color-scheme: dark;
+  --ui-text-dimmed: #bdc8d5;
+  --ui-text-muted: #c9d3df;
+  --ui-text-toned: #dbe4ee;
+  --ui-text: #e7eef6;
+  --ui-text-highlighted: #f6f8fc;
+  --ui-text-inverted: #232a34;
+  --ui-primary: #a9d3fb;
+  --ui-secondary: #d2c7ff;
+  --ui-success: #9be7c7;
+  --ui-info: #a9d3fb;
+  --ui-warning: #ffdc97;
+  --ui-error: #ffb7bd;
   --pmu-row-hover: #41464d;
 }
 

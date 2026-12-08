@@ -11,6 +11,7 @@ class FeeTypeResource extends JsonResource
         return [
             'id' => $this->id,
             'fee_name' => $this->fee_name,
+            'recordable' => $this->isRecordable(),
             'base_rate' => $this->base_rate,
             'unit' => $this->unit,
             'created_at' => $this->created_at,

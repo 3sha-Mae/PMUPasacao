@@ -16,7 +16,7 @@ onMounted(async () => {
   }
 });
 
-const lowStock = computed(() => items.value.filter((i) => i.stock_status === "low_stock" || i.quantity <= 0));
+const lowStock = computed(() => items.value.filter((i) => ["low_stock", "out_of_stock"].includes(i.stock_status)));
 </script>
 
 <template>
@@ -30,17 +30,17 @@ const lowStock = computed(() => items.value.filter((i) => i.stock_status === "lo
         v-for="item in lowStock"
         :key="item.id"
         :to="`/inventory/planning`"
-        class="flex items-center justify-between py-2 hover:bg-gray-50 transition rounded-lg px-2"
+        class="flex items-center justify-between py-2 hover:bg-elevated transition rounded-lg px-2"
       >
         <div>
           <p class="text-sm font-medium">{{ item.item_name }}</p>
-          <p class="text-xs text-gray-500">{{ item.category }}</p>
+          <p class="text-xs text-muted">{{ item.category }}</p>
         </div>
         <UBadge :color="item.quantity <= 0 ? 'error' : 'warning'" variant="subtle">
-          {{ item.quantity <= 0 ? 'Out of stock' : `${item.quantity} left` }}
+          {{ item.stock_status === 'out_of_stock' ? 'Out of Stock' : 'Low Stock' }}
         </UBadge>
       </NuxtLink>
     </div>
-    <p v-else class="text-sm text-gray-400">All inventory levels are healthy.</p>
+    <p v-else class="text-sm text-muted">All inventory levels are healthy.</p>
   </UCard>
 </template>

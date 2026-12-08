@@ -4,7 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\TransactionRevenue;
 use App\Models\TransactionRevenueFeature;
-use App\Models\WeatherData;
+use App\Services\DailyTransactionRevenue;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -14,7 +14,12 @@ class BuildMlFeatures extends Command
 
     protected $description = 'Build transaction_revenue and transaction_revenue_features tables from revenue_histories + weather_data';
 
-    public function handle(): int
+    public function handle(DailyTransactionRevenue $revenue): int
+    {
+        return $revenue->write(fn () => $this->build());
+    }
+
+    private function build(): int
     {
         $this->info('Building transaction_revenue...');
 
@@ -104,8 +109,8 @@ class BuildMlFeatures extends Command
             ];
         }
 
-        // Truncate and repopulate features table
-        TransactionRevenueFeature::truncate();
+        // Replace features in the same database transaction.
+        TransactionRevenueFeature::query()->delete();
         $featureChunks = array_chunk($featureBatch, 500);
         foreach ($featureChunks as $chunk) {
             TransactionRevenueFeature::insert($chunk);

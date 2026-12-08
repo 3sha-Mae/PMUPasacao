@@ -32,7 +32,7 @@ onMounted(async () => {
     <div class="flex items-center justify-between">
       <div>
         <h1 class="text-2xl font-bold">{{ stakeholder.name }}</h1>
-        <p class="text-slate-500">Stakeholder #{{ stakeholder.id }}</p>
+        <p class="text-muted">Stakeholder #{{ stakeholder.id }}</p>
       </div>
     </div>
 
@@ -40,17 +40,17 @@ onMounted(async () => {
       <template #header> Details </template>
       <dl class="divide-y divide-slate-100">
         <div class="flex justify-between py-2">
-          <dt class="text-slate-500">Official Receipt</dt>
+          <dt class="text-muted">Official Receipt</dt>
           <dd class="font-medium">{{ stakeholder.official_receipt }}</dd>
         </div>
         <div class="flex justify-between py-2">
-          <dt class="text-slate-500">Type</dt>
+          <dt class="text-muted">Type</dt>
           <dd class="font-medium">
             {{ stakeholder.stakeholder_type?.name ?? "Unknown" }}
           </dd>
         </div>
         <div class="flex justify-between py-2">
-          <dt class="text-slate-500">Status</dt>
+          <dt class="text-muted">Status</dt>
           <dd class="font-medium">{{ stakeholder.status }}</dd>
         </div>
       </dl>

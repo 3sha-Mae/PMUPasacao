@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import InventoryEditStatus from "~/components/inventory/InventoryEditStatus.vue";
 import type { TableColumn } from "@nuxt/ui";
 import { apiFetch } from "~/composables/useApiFetch";
 import type { SelectItem } from "@nuxt/ui";
@@ -32,16 +31,13 @@ const qtySaving = ref<Record<number, boolean>>({});
 
 const {
   page,
-  pageSize,
   pageSizeNumber,
-  goToPageInput,
   totalPages,
-  handleGoToPage,
   data,
   totalItems,
   loading,
   refresh,
-} = useTablePagination(null, 10, {
+} = useTablePagination(null, 30, {
   fetchData: async (page, pageSize) => {
     const params = new URLSearchParams({
       page: page.toString(),
@@ -81,14 +77,12 @@ type Inventory = {
   average_daily_usage: number;
   status: string;
   stock_status: string;
-  recommended_action: string;
   days_remaining: number | null;
 };
 
 const statusColor = {
   available: "success" as const,
   low_stock: "warning" as const,
-  damaged: "error" as const,
   out_of_stock: "error" as const,
 };
 
@@ -96,27 +90,29 @@ const columns: TableColumn<Inventory>[] = [
   {
     accessorKey: "id",
     header: "#",
-    cell: ({ row }) => `#${row.index + 1}`,
+    cell: ({ row }) => `#${(page.value - 1) * pageSizeNumber.value + row.index + 1}`,
   },
   {
     accessorKey: "item_name",
     header: "Name",
+    meta: { class: { td: "whitespace-normal font-medium" } },
   },
   {
     accessorKey: "category",
     header: "Category",
+    meta: { class: { td: "whitespace-normal" } },
   },
   {
     accessorKey: "quantity",
     header: "Quantity",
     cell: ({ row }) => {
       const item = row.original as Inventory;
-      const hasPermission = can("adjust inventory adjustments");
+      const hasPermission = can("edit inventory");
 
       if (!hasPermission) {
         return h(
           "span",
-          { class: "flex items-center gap-1" },
+          { class: "whitespace-nowrap tabular-nums" },
           `${item.quantity ?? 0} ${item.unit}`,
         );
       }
@@ -132,17 +128,19 @@ const columns: TableColumn<Inventory>[] = [
           {
             size: "xs",
             variant: "ghost",
-            class: "p-0 w-6 h-6 flex items-center justify-center",
+            class: "size-8 shrink-0 justify-center p-0 transition-none",
+            "aria-label": `Decrease stock for ${item.item_name}`,
+            icon: "i-lucide-minus",
             disabled: (item.quantity ?? 0) <= 0 || saving,
             onClick: () => adjustQuantity(item, -1),
           },
-          () => h("span", { class: "text-lg leading-none" }, "−"),
         ),
         h(UInput, {
           type: "number",
           min: 0,
           size: "xs",
-          class: "w-16",
+          class: "w-16 shrink-0",
+          "aria-label": `Quantity for ${item.item_name}`,
           modelValue: display,
           disabled: saving,
           "onUpdate:modelValue": (v: string | number) => {
@@ -163,22 +161,21 @@ const columns: TableColumn<Inventory>[] = [
           {
             size: "xs",
             variant: "ghost",
-            class: "p-0 w-6 h-6 flex items-center justify-center",
+            class: "size-8 shrink-0 justify-center p-0 transition-none",
+            "aria-label": `Increase stock for ${item.item_name}`,
+            icon: "i-lucide-plus",
             disabled: saving,
             onClick: () => adjustQuantity(item, 1),
           },
-          () => h("span", { class: "text-lg leading-none" }, "+"),
         ),
+        h("span", { class: "text-sm text-muted" }, item.unit),
       ]);
     },
   },
   {
-    accessorKey: "unit",
-    header: "Unit",
-  },
-  {
     accessorKey: "minimum_stock",
     header: "Min Stock",
+    meta: { class: { th: "whitespace-nowrap", td: "tabular-nums" } },
   },
   // {
   //   accessorKey: "average_daily_usage",
@@ -187,11 +184,12 @@ const columns: TableColumn<Inventory>[] = [
   {
     accessorKey: "stock_status",
     header: "Stock Status",
+    meta: { class: { th: "whitespace-nowrap" } },
     cell: ({ row }) => {
       const value = row.getValue("stock_status") as string;
       const color = statusColor[value as keyof typeof statusColor] ?? "neutral";
       const label = value.replace(/_/g, " ");
-      return h(UBadge, { class: "capitalize", color }, () => label);
+      return h(UBadge, { class: "whitespace-nowrap capitalize", color, variant: "subtle" }, () => label);
     },
   },
   // {
@@ -202,11 +200,6 @@ const columns: TableColumn<Inventory>[] = [
   //     return value !== null && value !== undefined ? value.toFixed(1) : "N/A";
   //   },
   // },
-  {
-    accessorKey: "recommended_action",
-    header: "Recommended action",
-    cell: ({ row }) => h("span", { class: "block min-w-32" }, row.original.recommended_action),
-  },
   { accessorKey: "action", header: "Actions" },
 ];
 
@@ -214,11 +207,6 @@ const categoryOptions: SelectItem[] = [
   { label: "Equipment", value: "Equipment" },
   { label: "Materials", value: "Materials" },
   { label: "Office Supplies", value: "Office Supplies" },
-];
-
-const createStatusOptions: SelectItem[] = [
-  { label: "Available", value: "available" },
-  { label: "Inactive", value: "inactive" },
 ];
 
 const showModal = ref(false);
@@ -235,7 +223,6 @@ const form = reactive({
   category: "",
   quantity: 0,
   unit: "pcs",
-  status: "available",
   minimum_stock: 0,
 });
 
@@ -246,7 +233,6 @@ function openCreate() {
   form.category = "";
   form.quantity = 0;
   form.unit = "pcs";
-  form.status = "available";
   form.minimum_stock = 0;
   showModal.value = true;
 }
@@ -258,7 +244,6 @@ function openView(row: any) {
   form.category = row.category;
   form.quantity = row.quantity;
   form.unit = row.unit ?? "pcs";
-  form.status = row.status;
   form.minimum_stock = row.minimum_stock ?? 0;
   showModal.value = true;
 }
@@ -270,7 +255,6 @@ function openEdit(row: any) {
   form.category = row.category;
   form.quantity = row.quantity;
   form.unit = row.unit ?? "pcs";
-  form.status = "keep";
   form.minimum_stock = row.minimum_stock ?? 0;
   showModal.value = true;
 }
@@ -288,7 +272,6 @@ async function save() {
 
     const payload = {
       ...form,
-      status: form.status === "keep" ? undefined : form.status,
       category_type,
     };
 
@@ -297,7 +280,7 @@ async function save() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
-        parseJson: true,
+        parseJson: true, throwOnError: true,
       });
       toast.add({ title: "Inventory item updated", color: "success" });
     } else {
@@ -305,7 +288,7 @@ async function save() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
-        parseJson: true,
+        parseJson: true, throwOnError: true,
       });
       toast.add({ title: "Inventory item created", color: "success" });
     }
@@ -316,7 +299,7 @@ async function save() {
         modalMode.value === "edit"
           ? "Failed to update item"
           : "Failed to create item",
-      description: e.message ?? "Please try again.",
+      description: e.body?.message ?? e.message ?? "Please try again.",
       color: "error",
     });
   } finally {
@@ -350,8 +333,8 @@ async function remove(row: any) {
   }
 }
 
-async function adjustQuantity(row: any, delta: number) {
-  delete qtyDraft.value[row.id];
+async function adjustQuantity(row: Inventory, delta: number) {
+  if (qtySaving.value[row.id] || !can("edit inventory")) return;
   const newQuantity = row.quantity + delta;
   if (newQuantity < 0) return;
 
@@ -360,12 +343,15 @@ async function adjustQuantity(row: any, delta: number) {
 
   qtySaving.value[row.id] = true;
   try {
-    await apiFetch(`/v1/inventory/items/${row.id}/${endpoint}`, {
+    const result = await apiFetch<{ data: Inventory }>(`/v1/inventory/items/${row.id}/${endpoint}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ quantity }),
+      body: JSON.stringify({ quantity, ...(delta < 0 ? { deduction_reason: "adjustment" } : {}) }),
       parseJson: true,
-    });
+      throwOnError: true,
+    }) as { data: Inventory };
+    Object.assign(row, result.data);
+    delete qtyDraft.value[row.id];
     toast.add({
       title: `Quantity ${delta > 0 ? "increased" : "decreased"}`,
       color: "success",
@@ -374,7 +360,7 @@ async function adjustQuantity(row: any, delta: number) {
   } catch (e: any) {
     toast.add({
       title: `Failed to ${delta > 0 ? "add" : "deduct"} stock`,
-      description: e.message ?? "Please try again.",
+      description: e.body?.message ?? e.message ?? "Please try again.",
       color: "error",
     });
   } finally {
@@ -382,13 +368,13 @@ async function adjustQuantity(row: any, delta: number) {
   }
 }
 
-async function commitQuantity(row: any) {
+async function commitQuantity(row: Inventory) {
   const id = row.id;
   const draft = qtyDraft.value[id];
   if (draft === undefined) return;
 
   const parsed = Number(draft);
-  if (!Number.isFinite(parsed) || parsed < 0 || !Number.isInteger(parsed)) {
+  if (!draft.trim() || parsed < 0 || !Number.isSafeInteger(parsed)) {
     delete qtyDraft.value[id];
     toast.add({
       title: "Quantity must be a whole number (0 or more)",
@@ -404,30 +390,7 @@ async function commitQuantity(row: any) {
     return;
   }
 
-  const delta = newQty - current;
-  const endpoint = delta > 0 ? "add-stock" : "deduct-stock";
-  const quantity = Math.abs(delta);
-
-  qtySaving.value[id] = true;
-  try {
-    await apiFetch(`/v1/inventory/items/${id}/${endpoint}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ quantity }),
-      parseJson: true,
-    });
-    delete qtyDraft.value[id];
-    toast.add({ title: "Quantity updated", color: "success" });
-    await refresh();
-  } catch (e: any) {
-    toast.add({
-      title: "Failed to update quantity",
-      description: e.message ?? "Please try again.",
-      color: "error",
-    });
-  } finally {
-    qtySaving.value[id] = false;
-  }
+  await adjustQuantity(row, newQty - current);
 }
 </script>
 
@@ -458,8 +421,6 @@ async function commitQuantity(row: any) {
           :items="[
             { label: 'All', value: 'all' },
             { label: 'Available', value: 'available' },
-            { label: 'Inactive', value: 'inactive' },
-            { label: 'Damaged', value: 'damaged' },
             { label: 'Low Stock', value: 'low_stock' },
             { label: 'Out of Stock', value: 'out_of_stock' },
           ]"
@@ -487,58 +448,54 @@ async function commitQuantity(row: any) {
     </div>
 
     <div v-else>
-      <UTable class="pmu-data-table" :data="data" :columns="columns" :loading="loading">
+      <UTable
+        class="pmu-data-table"
+        caption="Inventory items"
+        :data="data"
+        :columns="columns"
+        :loading="loading"
+        :ui="{ caption: 'sr-only', th: 'px-3 py-3', td: 'px-3 py-2' }"
+      >
         <template #action-cell="{ row }">
-          <UButton
-            class="me-2"
-            v-if="can('view inventory')"
-            size="xs"
-            color="info"
-            variant="ghost"
-            @click="openView(row.original)"
-            icon="i-lucide-eye"
-          ></UButton>
-          <UButton
-            class="me-2"
-            v-if="can('edit inventory')"
-            size="xs"
-            color="info"
-            @click="openEdit(row.original)"
-            icon="i-lucide-edit"
-            aria-label="Edit inventory item"
-          ></UButton>
-          <UButton
-            v-if="can('delete inventory')"
-            size="xs"
-            color="error"
-            @click="confirmDelete(row.original)"
-            icon="i-lucide-trash"
-          ></UButton>
+          <div class="flex items-center gap-1">
+            <UButton
+              v-if="can('view inventory')"
+              size="xs"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-eye"
+              :aria-label="`View ${row.original.item_name}`"
+              title="View"
+              @click="openView(row.original)"
+            />
+            <UButton
+              v-if="can('edit inventory')"
+              size="xs"
+              variant="soft"
+              icon="i-lucide-square-pen"
+              :aria-label="`Edit ${row.original.item_name}`"
+              title="Edit"
+              @click="openEdit(row.original)"
+            />
+            <UButton
+              v-if="can('delete inventory')"
+              size="xs"
+              color="error"
+              variant="ghost"
+              icon="i-lucide-trash-2"
+              :aria-label="`Delete ${row.original.item_name}`"
+              title="Delete"
+              @click="confirmDelete(row.original)"
+            />
+          </div>
         </template>
       </UTable>
 
       <div class="pmu-pagination mt-4">
-        <div class="flex items-center gap-2">
-          <span class="text-sm text-slate-500">Rows per page:</span>
-          <USelect
-            v-model="pageSize"
-            :items="[5, 10, 20, 30, 50]"
-            class="w-20"
-          />
-        </div>
-        <div class="flex items-center gap-2">
-          <span class="text-sm text-slate-500">Go to page:</span>
-          <UInput
-            v-model="goToPageInput"
-            type="number"
-            :min="1"
-            :max="totalPages"
-            class="w-16"
-            @keyup.enter="handleGoToPage"
-          />
-          <UButton size="sm" @click="handleGoToPage">Go</UButton>
-        </div>
+        <p class="text-sm text-muted">{{ pageSizeNumber }} rows per page</p>
+        <p v-if="totalPages === 1" class="text-sm text-muted">Page 1 of 1</p>
         <UPagination
+          v-else
           :total="totalItems"
           v-model:page="page"
           :items-per-page="pageSizeNumber"
@@ -588,7 +545,7 @@ async function commitQuantity(row: any) {
             </UFormField>
           </div>
 
-          <UFormField label="Minimum Stock" help="Consumables are flagged for restocking at or below this quantity.">
+          <UFormField label="Minimum Stock" help="Positive stock below this number is marked Low Stock.">
             <UInput
               type="number"
               v-model="form.minimum_stock"
@@ -597,20 +554,8 @@ async function commitQuantity(row: any) {
             />
           </UFormField>
 
-          <InventoryEditStatus
-            v-if="modalMode === 'edit'"
-            v-model="form.status"
-            :current-status="editingItem?.status"
-          />
-          <UFormField v-else-if="modalMode === 'create'" label="Status">
-            <USelect
-              v-model="form.status"
-              :items="createStatusOptions"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField v-else label="Status">
-            <UInput :model-value="form.status?.replaceAll('_', ' ')" class="w-full capitalize" disabled />
+          <UFormField v-if="modalMode === 'view'" label="Stock Status">
+            <UInput :model-value="editingItem?.stock_status?.replaceAll('_', ' ')" class="w-full capitalize" disabled />
           </UFormField>
         </div>
       </template>

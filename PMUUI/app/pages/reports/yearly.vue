@@ -79,7 +79,7 @@ const columns: TableColumn<Year>[] = [
     <div class="flex items-center justify-between">
       <div>
         <h1 class="text-2xl font-bold">Yearly Report</h1>
-        <p class="text-slate-500">Performance and trends for {{ year }}.</p>
+        <p class="text-muted">Performance and trends for {{ year }}.</p>
       </div>
       <UButton icon="i-lucide-download" @click="exportCsv"> Export CSV </UButton>
       <UButton icon="i-lucide-file-spreadsheet" variant="outline" @click="exportXlsx"> Export Excel </UButton>
@@ -99,11 +99,11 @@ const columns: TableColumn<Year>[] = [
 
     <div class="flex items-center justify-between mt-4">
       <div class="flex items-center gap-2">
-        <span class="text-sm text-slate-500">Rows per page:</span>
+        <span class="text-sm text-muted">Rows per page:</span>
         <USelect v-model="pageSize" :items="[5, 10, 20, 30, 50]" class="w-20" />
       </div>
       <div class="flex items-center gap-2">
-        <span class="text-sm text-slate-500">Go to page:</span>
+        <span class="text-sm text-muted">Go to page:</span>
         <UInput v-model="goToPageInput" type="number" :min="1" :max="totalPages" class="w-16" @keyup.enter="handleGoToPage" />
         <UButton size="sm" @click="handleGoToPage">Go</UButton>
       </div>

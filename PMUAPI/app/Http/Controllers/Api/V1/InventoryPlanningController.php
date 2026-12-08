@@ -8,7 +8,6 @@ use App\Models\RevenueForecastSamira;
 use App\Models\Transaction;
 use App\Http\Resources\InventoryItemResource;
 use App\Services\InventoryStockPlanning;
-use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -73,7 +72,7 @@ class InventoryPlanningController extends Controller
         $forecasts = RevenueForecastSamira::orderBy('forecast_date')->get();
 
         $lowStockItems = $items->filter(fn (InventoryItem $item) =>
-            in_array($item->stockStatus(), ['low_stock', 'out_of_stock', 'damaged'], true)
+            in_array($item->stockStatus(), ['low_stock', 'out_of_stock'], true)
         )->values();
 
         $forecastByMonth = [];
@@ -99,61 +98,6 @@ class InventoryPlanningController extends Controller
             'actual_years' => $actualYears,
             'peak_months' => range(1, 6),
             'off_peak_months' => range(7, 12),
-        ]);
-    }
-
-    public function revenueComparison(Request $request)
-    {
-        $period = $request->validate([
-            'year' => 'required|integer|between:1900,9998',
-            'month' => 'nullable|integer|between:1,12',
-        ]);
-        $today = CarbonImmutable::today('Asia/Manila');
-        $month = $period['month'] ?? null;
-        $start = CarbonImmutable::createMidnightDate((int) $period['year'], (int) ($month ?? 1), 1, 'Asia/Manila');
-        $end = $month ? $start->addMonth() : $start->addYear();
-        $future = $start->isAfter($today);
-        $archivedPeriod = $end->lte($today);
-        $actualEnd = $future ? null : $end->min($today->addDay());
-        $days = (int) $start->diffInDays($end);
-        $elapsed = $actualEnd ? (int) $start->diffInDays($actualEnd) : 0;
-
-        $forecast = RevenueForecastSamira::query()
-            ->where('forecast_date', '>=', $start->toDateString())
-            ->where('forecast_date', '<', $end->toDateString())
-            ->orderBy('forecast_date')
-            ->get(['forecast_date', 'predicted_revenue', 'created_at', 'updated_at']);
-        // Revisions after the period began cannot be used as its original forecast.
-        $baseline = $forecast->filter(fn ($row) =>
-            $row->created_at?->lt($start) && $row->updated_at?->lt($start)
-        );
-        $projection = $archivedPeriod ? $baseline : $forecast;
-        $comparable = $actualEnd ? $baseline->filter(fn ($row) =>
-            $row->forecast_date->toDateString() < $actualEnd->toDateString()
-        ) : collect();
-
-        $actual = $actualEnd ? (float) Transaction::query()->completed()
-            ->where('transaction_date', '>=', $start->toDateString())
-            ->where('transaction_date', '<', $actualEnd->toDateString())
-            ->sum('total_amount') : null;
-        $comparisonForecast = $elapsed > 0 && $comparable->count() === $elapsed
-            ? round((float) $comparable->sum('predicted_revenue'), 2) : null;
-        $variance = $comparisonForecast === null ? null : round($actual - $comparisonForecast, 2);
-
-        return response()->json([
-            'status' => $future ? 'future' : ($archivedPeriod ? 'past' : 'current'),
-            'period_start' => $start->toDateString(),
-            'period_end' => $end->subDay()->toDateString(),
-            'actual_through' => $actualEnd?->subDay()->toDateString(),
-            'actual_revenue' => $actual,
-            'projected_revenue' => $projection->isEmpty() ? null : round((float) $projection->sum('predicted_revenue'), 2),
-            'forecast_days' => $projection->count(),
-            'period_days' => $days,
-            'comparison_forecast' => $comparisonForecast,
-            'comparison_forecast_days' => $comparable->count(),
-            'elapsed_days' => $elapsed,
-            'variance' => $variance,
-            'variance_percent' => $comparisonForecast > 0 ? round($variance / $comparisonForecast * 100, 2) : null,
         ]);
     }
 
@@ -247,7 +191,7 @@ class InventoryPlanningController extends Controller
             'month' => 'required|date_format:Y-m',
             ...$this->allocationRules(),
         ]);
-        $this->persistAllocations($data['month'], [$data + ['item_id' => $item->id]], false);
+        $this->persistAllocations($data['month'], [$data + ['item_id' => $item->id]], false, $request->user()->hasRole('Port Manager'));
 
         return response()->noContent();
     }
@@ -265,7 +209,7 @@ class InventoryPlanningController extends Controller
         }
 
         $data = $request->validate($rules);
-        $this->persistAllocations($data['month'], $data['entries'], true);
+        $this->persistAllocations($data['month'], $data['entries'], true, $request->user()->hasRole('Port Manager'));
 
         return response()->noContent();
     }
@@ -277,16 +221,19 @@ class InventoryPlanningController extends Controller
             'urgent' => 'required|boolean',
             'quantity' => 'present|nullable|integer|min:0|max:1000000',
             'incoming_quantity' => 'required|integer|min:0|max:1000000',
-            'unit_cost' => 'present|nullable|numeric|min:0|max:9999999999.99|decimal:0,2',
+            'unit_cost' => 'sometimes|nullable|numeric|min:0|max:9999999999.99|decimal:0,2',
             'reason' => 'nullable|string|max:255',
         ];
     }
 
-    private function persistAllocations(string $month, array $entries, bool $bulk): void
+    private function persistAllocations(string $month, array $entries, bool $bulk, bool $canEditPrices): void
     {
-        DB::transaction(function () use ($month, $entries, $bulk) {
+        DB::transaction(function () use ($month, $entries, $bulk, $canEditPrices) {
             $items = InventoryItem::query()->whereIntegerInRaw('id', array_column($entries, 'item_id'))
                 ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $savedCosts = DB::table('inventory_allocations')->where('month_start', $month.'-01')
+                ->whereIntegerInRaw('inventory_item_id', $items->keys()->all())
+                ->pluck('unit_cost', 'inventory_item_id');
             $now = now();
             $rows = [];
 
@@ -304,14 +251,19 @@ class InventoryPlanningController extends Controller
                     ]);
                 }
 
+                $savedCost = $savedCosts->get($item->id);
+                $cost = array_key_exists('unit_cost', $entry) ? $entry['unit_cost'] : $savedCost;
+                abort_if(!$canEditPrices && ($cost === null ? $savedCost !== null : $savedCost === null || (float) $cost !== (float) $savedCost),
+                    403, 'Only the Port Manager can change inventory prices.');
+
                 $rows[] = [
                     'month_start' => $month.'-01',
                     'inventory_item_id' => $item->id,
                     'action' => $entry['action'],
                     'urgent' => $entry['urgent'],
                     'quantity' => $entry['quantity'],
-                    'incoming_quantity' => $isRestock ? $entry['incoming_quantity'] : 0,
-                    'unit_cost' => $entry['unit_cost'],
+                    'incoming_quantity' => $entry['action'] === 'repair' ? 0 : $entry['incoming_quantity'],
+                    'unit_cost' => $cost,
                     'reason' => $entry['reason'] ?? null,
                     'created_at' => $now,
                     'updated_at' => $now,
@@ -330,11 +282,14 @@ class InventoryPlanningController extends Controller
         $data = $request->validate([
             'id' => 'required|integer|min:0',
             'minimum_stock' => 'required|integer|min:0',
+            'restock_target' => 'nullable|integer|min:1|max:1000000',
+            'low_stock_threshold' => 'nullable|integer|min:0|max:1000000',
         ]);
 
         $item = DB::transaction(function () use ($data) {
             $item = InventoryItem::query()->lockForUpdate()->findOrFail($data['id']);
             $item->minimum_stock = $data['minimum_stock'];
+            $item->fill(array_intersect_key($data, array_flip(['restock_target', 'low_stock_threshold'])));
             $item->save();
 
             return $item;
@@ -346,6 +301,8 @@ class InventoryPlanningController extends Controller
                 'id' => $item->id,
                 'item_name' => $item->item_name,
                 'minimum_stock' => $item->minimum_stock,
+                'restock_target' => $item->restock_target,
+                'low_stock_threshold' => $item->low_stock_threshold,
             ],
         ]);
     }

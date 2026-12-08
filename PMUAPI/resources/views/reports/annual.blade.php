@@ -44,7 +44,7 @@
             @endphp
             @foreach ($periodLabels as $periodKey => $displayLabel)
                 @php
-                    $transactions = $monthlyData[$periodKey] ?? collect();
+                    $fees = $monthlyData[$periodKey] ?? collect();
                     $rowTotal = 0;
                 @endphp
                 <tr>
@@ -52,15 +52,7 @@
                     @foreach ($feeTypes as $fee)
                         @php
                             $feeName = $fee->fee_name;
-                            $subtotal = 0;
-                            foreach ($transactions as $tx) {
-                                if (strtolower((string) $tx->status) === 'cancelled') continue;
-                                foreach ($tx->items as $item) {
-                                    if ($item->feeType && $item->feeType->fee_name === $feeName) {
-                                        $subtotal += (float) $item->subtotal;
-                                    }
-                                }
-                            }
+                            $subtotal = (float) $fees->get($feeName, 0);
                             $colTotals[$feeName] = ($colTotals[$feeName] ?? 0) + $subtotal;
                             $rowTotal += $subtotal;
                         @endphp

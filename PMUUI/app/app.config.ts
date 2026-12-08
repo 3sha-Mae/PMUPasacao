@@ -9,7 +9,7 @@ const panelInset = "p-(--pmu-panel-inset) sm:p-(--pmu-panel-inset)";
 export default defineAppConfig({
   ui: {
     colors: {
-      primary: '#2E4C6C',
+      primary: 'brand',
     },
     formField: {
       slots: { help: 'mt-1 text-(--pmu-color-muted)' },
@@ -187,9 +187,6 @@ export default defineAppConfig({
           class: 'bg-[#2E4C6C] text-white hover:bg-white hover:text-[#2E4C6C] hover:border hover:border-[#2E4C6C]'
         },
       ]
-    },
-    text:{
-        primary: '#2E4C6C',
     }
   }
 })

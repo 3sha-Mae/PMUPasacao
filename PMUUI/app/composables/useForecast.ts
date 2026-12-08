@@ -311,24 +311,24 @@ export function useForecast(endpoint: string = '/v1/forecasts', trainEndpoint: s
     {
       accessorKey: 'forecast_date',
       header: 'Period',
+      meta: { class: { th: "w-1/3 text-left", td: "whitespace-nowrap text-left" } },
       cell: ({ row }) => new Date(row.getValue('forecast_date')).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }),
     },
     {
       accessorKey: 'predicted_revenue',
       header: 'Projected Revenue',
-      meta: { class: { th: "text-right", td: "text-right font-mono" } },
+      meta: { class: { th: "w-1/3 text-center", td: "whitespace-nowrap text-center tabular-nums" } },
       cell: ({ row }) => currency(Number(row.getValue("predicted_revenue"))),
-    },
-    {
-      accessorKey: 'season',
-      header: 'Season',
-      cell: ({ row }) => row.getValue("season"),
     },
     // {
     //   header: 'Weather',
     //   cell: ({ row }) => row.original.weather ? weatherLabel(row.original.weather) : "No data",
     // },
-    { accessorKey: 'action', header: 'Action' },
+    {
+      accessorKey: 'action',
+      header: 'Action',
+      meta: { class: { th: "w-1/3 text-right", td: "text-right" } },
+    },
   ]
 
   onMounted(() => {

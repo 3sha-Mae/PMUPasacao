@@ -9,12 +9,16 @@ class InventoryItemResource extends JsonResource
     public function toArray($request): array
     {
         $stockStatus = $this->stockStatus();
-        $action = match ($stockStatus) {
-            'damaged' => 'Inspect or repair',
-            'inactive' => 'Review item status',
-            'out_of_stock' => $this->isEquipment() ? 'Check equipment availability' : 'Restock now',
-            'low_stock' => $this->isEquipment() ? 'Check equipment availability' : 'Refill or purchase stock',
-            default => $this->minimum_stock > 0 ? 'No restock needed' : 'Set minimum stock',
+        $action = match (true) {
+            $this->status === 'damaged' => 'Inspect or repair',
+            $this->status === 'inactive' => 'Review item status',
+            $stockStatus === 'out_of_stock' => $this->isEquipment() ? 'Check equipment availability' : 'Restock now',
+            $stockStatus === 'low_stock' => $this->isEquipment() ? 'Check equipment availability' : 'Refill or purchase stock',
+            default => match (true) {
+                $this->replenishmentTarget() === null => 'Set minimum stock',
+                $this->quantity < $this->replenishmentTarget() => 'Replenish to maximum',
+                default => 'No restock needed',
+            },
         };
 
         return [
@@ -25,6 +29,10 @@ class InventoryItemResource extends JsonResource
             'quantity' => $this->quantity,
             'unit' => $this->unit,
             'minimum_stock' => $this->minimum_stock,
+            'restock_target' => $this->restock_target,
+            'replenishment_target' => $this->replenishmentTarget(),
+            'low_stock_threshold' => $this->low_stock_threshold,
+            'effective_low_stock_threshold' => $this->lowStockThreshold(),
             'reorder_quantity' => $this->reorder_quantity,
             'average_daily_usage' => (float) $this->average_daily_usage,
             'price' => (float) $this->price,

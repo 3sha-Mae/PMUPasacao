@@ -20,7 +20,6 @@ const form = reactive({
   status: "keep",
   minimum_stock: 0,
   reorder_quantity: 0,
-  average_daily_usage: 0,
 })
 
 onMounted(async () => {
@@ -34,7 +33,6 @@ onMounted(async () => {
     unit: item.unit ?? "pcs",
     minimum_stock: item.minimum_stock ?? 0,
     reorder_quantity: item.reorder_quantity ?? 0,
-    average_daily_usage: item.average_daily_usage ?? 0,
   })
   itemLoaded.value = true
 })
@@ -85,10 +83,6 @@ function save() {
 
       <UFormField label="Restock Quantity">
         <UInput type="number" v-model="form.reorder_quantity" />
-      </UFormField>
-
-      <UFormField label="Average Daily Usage">
-        <UInput type="number" step="0.01" v-model="form.average_daily_usage" />
       </UFormField>
 
       <InventoryEditStatus v-model="form.status" :current-status="currentStatus" />

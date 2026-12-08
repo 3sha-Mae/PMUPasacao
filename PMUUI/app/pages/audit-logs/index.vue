@@ -211,7 +211,7 @@ const columns: TableColumn<any>[] = [
 
       <div class="pmu-pagination mt-4">
         <div class="flex items-center gap-2">
-          <span class="text-sm text-slate-500">Rows per page:</span>
+          <span class="text-sm text-muted">Rows per page:</span>
           <USelect
             v-model="pageSize"
             :items="[5, 10, 20, 30, 50]"
@@ -219,7 +219,7 @@ const columns: TableColumn<any>[] = [
           />
         </div>
         <div class="flex items-center gap-2">
-          <span class="text-sm text-slate-500">Go to page:</span>
+          <span class="text-sm text-muted">Go to page:</span>
           <UInput
             v-model="goToPageInput"
             type="number"
@@ -238,7 +238,7 @@ const columns: TableColumn<any>[] = [
       </div>
 
       <div
-        class="pt-4 border-t border-slate-200 text-sm text-slate-500 space-y-1"
+        class="pt-4 border-t border-slate-200 text-sm text-muted space-y-1"
       >
         <p>
           <strong>Tip:</strong> Click on "Previous Values" or "New Values" to

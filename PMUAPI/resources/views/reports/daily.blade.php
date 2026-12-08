@@ -50,7 +50,7 @@
                     $status = strtolower((string) $tx->status);
                     $isCancelled = $status === 'cancelled';
                     $isPending = $status === 'pending';
-                    $includeInTotals = !($isCancelled || $isPending);
+                    $includeInTotals = $status === 'completed';
                     $rowTotal = 0;
                     $rowClass = '';
                     if ($isCancelled) { $rowClass = 'cancelled'; }

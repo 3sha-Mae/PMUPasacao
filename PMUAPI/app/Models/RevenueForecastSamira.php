@@ -10,6 +10,10 @@ class RevenueForecastSamira extends Model
 {
     use HasFactory;
 
+    public const WORKBOOK_MODEL = 'sarima-workbook-v1';
+
+    public const RETROSPECTIVE_MODEL = 'sarima-retrospective-v1';
+
     protected $table = 'revenue_forecasts_samira';
 
     protected $fillable = [

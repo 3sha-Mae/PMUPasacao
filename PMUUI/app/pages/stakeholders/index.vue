@@ -15,7 +15,6 @@ import { usePermissions } from "~/composables/usePermissions";
 import { useTablePagination } from "~/composables/useTablePagination";
 import { useToast } from "#imports";
 import type { SelectItem } from "@nuxt/ui";
-import * as XLSX from "xlsx";
 import { useRouteRefresh } from "~/composables/useRouteRefresh";
 import Loading from "~/components/Loading.vue";
 
@@ -35,6 +34,15 @@ onMounted(() => {
 const stakeholders = ref<any[]>([]);
 const searchQuery = ref("");
 const typeFilter = ref<string | null>(null);
+const exporting = ref(false);
+
+function stakeholderFilters() {
+  const params = new URLSearchParams();
+  if (searchQuery.value) params.set("search", searchQuery.value);
+  if (typeFilter.value) params.set("stakeholder_type_id", typeFilter.value);
+  return params;
+}
+
 const {
   page,
   pageSize,
@@ -48,16 +56,9 @@ const {
   refresh,
 } = useTablePagination(null, 10, {
   fetchData: async (page, pageSize) => {
-    const params = new URLSearchParams({
-      page: String(page),
-      per_page: String(pageSize),
-    });
-    if (searchQuery.value) {
-      params.set("search", searchQuery.value);
-    }
-    if (typeFilter.value) {
-      params.set("stakeholder_type_id", typeFilter.value);
-    }
+    const params = stakeholderFilters();
+    params.set("page", String(page));
+    params.set("per_page", String(pageSize));
     const result = await apiFetch(`/v1/stakeholders?${params.toString()}`, {
       parseJson: true,
     });
@@ -323,23 +324,36 @@ async function remove(row: any) {
   toast.add({ title: "Stakeholder deleted", color: "success" });
 }
 
-function exportToExcel() {
-  const exportData = data.value.map((item: any) => ({
-    ID: item.id,
-    Name: item.name,
-    "Official Receipt": item.official_receipt,
-    Type: item.stakeholder_type?.name ?? "Unknown",
-    Status: item.status,
-    Created: item.created_at,
-  }));
+async function exportStakeholders() {
+  if (exporting.value) return;
+  exporting.value = true;
+  const params = stakeholderFilters();
+  const query = params.size ? `?${params}` : "";
+  const date = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(new Date());
+  const filename = `stakeholders_${date}.pdf`;
 
-  const ws = XLSX.utils.json_to_sheet(exportData);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, "Stakeholders");
-  XLSX.writeFile(
-    wb,
-    `stakeholders_${new Date().toISOString().split("T")[0]}.xlsx`,
-  );
+  try {
+    const response = await apiFetch(`/v1/stakeholders/export/pdf${query}`, {
+      headers: { Accept: "application/pdf" }, throwOnError: true,
+    }) as Response;
+    if (!response.headers.get("Content-Type")?.startsWith("application/pdf")) {
+      throw new Error("The server did not return a PDF.");
+    }
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  } catch {
+    toast.add({ title: "Could not export the PDF", color: "error" });
+  } finally {
+    exporting.value = false;
+  }
 }
 
 type Stakeholder = {
@@ -402,13 +416,14 @@ const columns: TableColumn<Stakeholder>[] = [
         <UInput
           v-model="searchQuery"
           placeholder="Search stakeholders..."
+          maxlength="255"
           icon="i-lucide-search"
           class="max-w-xs"
           @keyup.enter="refresh"
         />
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <UButton
           v-if="can('create stakeholders')"
           icon="i-lucide-plus"
@@ -418,10 +433,12 @@ const columns: TableColumn<Stakeholder>[] = [
         </UButton>
         <UButton
           icon="i-lucide-download"
-          @click="exportToExcel"
+          :loading="exporting"
+          :disabled="exporting"
+          @click="exportStakeholders()"
           variant="outline"
         >
-          Export
+          Export as PDF
         </UButton>
       </div>
     </div>
@@ -481,7 +498,7 @@ const columns: TableColumn<Stakeholder>[] = [
 
       <div class="pmu-pagination mt-4">
         <div class="flex items-center gap-2">
-          <span class="text-sm text-slate-500">Rows per page:</span>
+          <span class="text-sm text-muted">Rows per page:</span>
           <USelect
             v-model="pageSize"
             :items="[5, 10, 20, 30, 50]"
@@ -489,7 +506,7 @@ const columns: TableColumn<Stakeholder>[] = [
           />
         </div>
         <div class="flex items-center gap-2">
-          <span class="text-sm text-slate-500">Go to page:</span>
+          <span class="text-sm text-muted">Go to page:</span>
           <UInput
             v-model="goToPageInput"
             type="number"
@@ -522,9 +539,9 @@ const columns: TableColumn<Stakeholder>[] = [
         <div class="space-y-4">
           <div
             v-if="formErrors.length > 0"
-            class="p-4 bg-red-50 border border-red-200 rounded-lg"
+            class="p-4 bg-red-50 border border-red-200 rounded-lg dark:bg-error/10 dark:border-error/30"
           >
-            <ul class="list-disc list-inside text-red-700 text-sm space-y-1">
+            <ul class="list-disc list-inside text-red-700 dark:text-error text-sm space-y-1">
               <li v-for="(error, i) in formErrors" :key="i">{{ error }}</li>
             </ul>
           </div>

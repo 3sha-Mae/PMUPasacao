@@ -79,6 +79,7 @@ const form = reactive({
   items: [
     {
       fee_type_id: null as number | null,
+      historicalFeeName: undefined as string | undefined,
       quantity: 1,
       unit_price: 0,
     },
@@ -236,6 +237,7 @@ async function openCreate() {
   form.items = [
     {
       fee_type_id: null,
+      historicalFeeName: undefined as string | undefined,
       quantity: 1,
       unit_price: 0,
     },
@@ -267,6 +269,7 @@ async function openEdit(row: any) {
   form.or_number = row.or_number;
   form.items = (row.items ?? []).map((item: any) => ({
     fee_type_id: item.fee_type_id,
+    historicalFeeName: item.fee_type?.recordable === false ? item.fee_type.fee_name : undefined,
     quantity: item.quantity,
     unit_price: item.unit_price,
   }));
@@ -280,6 +283,7 @@ async function openEdit(row: any) {
 function addItem() {
   form.items.push({
     fee_type_id: null,
+    historicalFeeName: undefined as string | undefined,
     quantity: 1,
     unit_price: 0,
   });
@@ -575,7 +579,7 @@ onMounted(() => {
           inputmode="numeric"
           placeholder="Search by OR Number"
           class="w-full"
-          :ui="{ base: 'placeholder:text-slate-600 dark:placeholder:text-[#b8c5d4]' }"
+          :ui="{ base: 'placeholder:text-toned dark:placeholder:text-[#b8c5d4]' }"
           icon="i-lucide-search"
           @keyup.enter="resetPageAndRefresh"
         />
@@ -622,7 +626,7 @@ onMounted(() => {
         caption="Transactions"
         :data="data"
         :columns="columns"
-        :ui="{ base: 'w-full min-w-[52rem] table-fixed', th: 'px-4 py-2', td: 'px-4 py-4 text-slate-700 dark:text-slate-200', caption: 'sr-only' }"
+        :ui="{ base: 'w-full min-w-[52rem] table-fixed', th: 'px-4 py-2', td: 'px-4 py-4 text-default dark:text-slate-200', caption: 'sr-only' }"
       >
         <template #actions-cell="{ row }">
           <TransactionActions :transaction="row.original" />
@@ -671,9 +675,9 @@ onMounted(() => {
         <div class="space-y-4">
           <div
             v-if="formErrors.length > 0"
-            class="p-4 bg-red-50 border border-red-200 rounded-lg"
+            class="p-4 bg-red-50 border border-red-200 rounded-lg dark:bg-error/10 dark:border-error/30"
           >
-            <ul class="list-disc list-inside text-red-700 text-sm space-y-1">
+            <ul class="list-disc list-inside text-red-700 dark:text-error text-sm space-y-1">
               <li v-for="(error, i) in formErrors" :key="i">{{ error }}</li>
             </ul>
           </div>
@@ -736,7 +740,12 @@ onMounted(() => {
               :key="index"
               class="flex gap-2 mb-2 items-end"
             >
+              <div v-if="item.historicalFeeName" class="w-[30%] text-sm">
+                {{ item.historicalFeeName }}
+                <p class="text-xs text-muted">Saved fee</p>
+              </div>
               <USelect
+                v-else
                 v-model="item.fee_type_id"
                 :items="
                   feeTypes.map((f) => ({ label: f.fee_name, value: f.id }))
@@ -752,7 +761,7 @@ onMounted(() => {
                 :min="1"
                 placeholder="Qty"
                 class="w-[30%]"
-                :disabled="modalMode === 'view'"
+                :disabled="!!item.historicalFeeName || modalMode === 'view'"
               />
               <UInputNumber
                 v-model="item.unit_price"
@@ -767,7 +776,7 @@ onMounted(() => {
                 {{ formatCurrency(calculateSubtotal(item)) }}
               </span>
               <UButton
-                v-if="modalMode !== 'view' && form.items.length > 1"
+                v-if="!item.historicalFeeName && modalMode !== 'view' && form.items.length > 1"
                 size="xs"
                 color="error"
                 variant="outline"

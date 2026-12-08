@@ -37,6 +37,12 @@ php artisan key:generate
 php artisan migrate
 php artisan ml:build-features
 
+Password reset emails require a delivery mailer. For Hostinger SMTP, configure
+MAIL_MAILER=smtp, MAIL_SCHEME=smtps, MAIL_PORT=465, and the authenticated
+mailbox credentials in the server .env. Set MAIL_FROM_ADDRESS to an authorized
+sender and FRONTEND_URL to the public PMU site so reset links open there.
+Refresh Laravel's configuration cache after changing these settings.
+
 ### Frontend
 cd PMUUI
 npm install
@@ -69,6 +75,13 @@ python src/web.py
 - POST /api/v1/forecasts/train/arima - Train ARIMA model
 - POST /api/v1/forecasts/train/sarima - Train SARIMA model
 - POST /api/v1/forecasts/train/linear-regression - Train LR model
+
+For a completed year or month with missing SARIMA dates, run
+`php artisan forecast:backfill-sarima 2026 --python=/path/to/python` from PMUAPI
+with the sibling PMUML checkout and its Python dependencies. Add `--apply` to
+save the results. Each month uses up to 365 prior daily revenue records and
+requires at least 90 observations with some nonzero revenue. The command
+keeps existing records and labels the new rows as retrospective estimates.
 
 ### Reports
 - GET /api/v1/reports/transaction?type=daily&date=... - Transaction report JSON

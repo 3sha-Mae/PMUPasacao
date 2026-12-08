@@ -13,7 +13,7 @@ class FeeTypeController extends Controller
 
     public function index()
     {
-        $query = FeeType::query();
+        $query = FeeType::recordable();
 
         if (request()->has('page')) {
             return FeeTypeResource::collection($query->paginate(request('per_page', 10)));

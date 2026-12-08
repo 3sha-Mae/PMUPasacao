@@ -15,7 +15,7 @@ defineProps({
   icon: { type: String, required: true },
   label: { type: String, required: true },
   value: { type: String, required: true },
-  color: { type: String, default: "text-slate-700" },
+  color: { type: String, default: "text-default" },
   loading: { type: Boolean, default: false },
 });
 </script>

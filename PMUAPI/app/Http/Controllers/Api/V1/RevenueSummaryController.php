@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
-use App\Models\Transaction;
+use App\Services\ActualCollections;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -18,13 +18,12 @@ class RevenueSummaryController extends Controller
         $year = $period['year'] ?? null;
         $month = $period['month'] ?? null;
         $sqlite = DB::connection()->getDriverName() === 'sqlite';
-        $yearExpression = $sqlite ? "CAST(strftime('%Y', transaction_date) AS INTEGER)" : 'YEAR(transaction_date)';
-        $monthExpression = $sqlite ? "CAST(strftime('%m', transaction_date) AS INTEGER)" : 'MONTH(transaction_date)';
-        $transactions = Transaction::query()->completed()
-            ->when($year, fn ($query) => $query->whereYear('transaction_date', $year))
-            ->when($month, fn ($query) => $query->whereMonth('transaction_date', $month))
-            ->toBase()
-            ->selectRaw("$yearExpression as year, $monthExpression as month, SUM(total_amount) as revenue, COUNT(*) as transactions")
+        $yearExpression = $sqlite ? "CAST(strftime('%Y', revenue_date) AS INTEGER)" : 'YEAR(revenue_date)';
+        $monthExpression = $sqlite ? "CAST(strftime('%m', revenue_date) AS INTEGER)" : 'MONTH(revenue_date)';
+        $transactions = app(ActualCollections::class)->days()
+            ->when($year, fn ($query) => $query->whereYear('revenue_date', $year))
+            ->when($month, fn ($query) => $query->whereMonth('revenue_date', $month))
+            ->selectRaw("$yearExpression as year, $monthExpression as month, SUM(total_revenue) as revenue, SUM(transaction_count) as transactions, SUM(imported) as imported_days")
             ->groupByRaw("$yearExpression, $monthExpression")
             ->get()
             ->keyBy(fn ($row) => sprintf('%04d-%02d', $row->year, $row->month));
@@ -58,6 +57,7 @@ class RevenueSummaryController extends Controller
                 'period' => $period,
                 'revenue' => $transaction ? (float) $transaction->revenue : null,
                 'transactions' => (int) ($transaction->transactions ?? 0),
+                'imported_days' => (int) ($transaction->imported_days ?? 0),
                 'expenses' => $expense ? (float) $expense->amount : null,
             ];
         });
@@ -68,6 +68,7 @@ class RevenueSummaryController extends Controller
         return response()->json([
             'total_revenue' => $revenue,
             'transactions' => $monthly->sum('transactions'),
+            'imported_days' => $monthly->sum('imported_days'),
             'money_out' => $moneyOut,
             'profit' => $complete ? round($revenue - $moneyOut, 2) : null,
             'monthly' => $monthly,

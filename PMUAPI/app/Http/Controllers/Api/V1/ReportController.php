@@ -5,8 +5,8 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\TransactionResource;
 use App\Models\FeeType;
-use App\Models\RevenueHistory;
 use App\Models\Transaction;
+use App\Services\ActualCollections;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
@@ -26,11 +26,14 @@ class ReportController extends Controller
             ->whereDate('transaction_date', $date)
             ->get();
 
+        $day = $this->collectionDay($date);
+
         return response()->json([
             'date' => $date,
             'transactions' => TransactionResource::collection($transactions),
-            'total' => (float) $transactions->sum('total_amount'),
-            'count' => $transactions->count(),
+            'total' => (float) ($day->total_revenue ?? 0),
+            'collection_workbook' => (bool) ($day->imported ?? false),
+            'count' => $transactions->where('status', 'completed')->count(),
         ]);
     }
 
@@ -42,7 +45,8 @@ class ReportController extends Controller
             ->whereDate('transaction_date', $date)
             ->get();
 
-        $callback = function () use ($transactions, $date) {
+        $day = $this->collectionDay($date);
+        $callback = function () use ($transactions, $date, $day) {
             $handle = fopen('php://output', 'w');
             fputcsv($handle, ['Daily Report - '.$date]);
             fputcsv($handle, ['ID', 'Stakeholder', 'Fee Types', 'Amount', 'Status']);
@@ -57,7 +61,7 @@ class ReportController extends Controller
                 ]);
             }
             fputcsv($handle, []);
-            fputcsv($handle, ['Total', '', '', $transactions->sum('total_amount')]);
+            fputcsv($handle, [($day->imported ?? false) ? 'Actual collections (workbook)' : 'Total', '', '', $day->total_revenue ?? 0]);
             fclose($handle);
         };
 
@@ -68,6 +72,18 @@ class ReportController extends Controller
     {
         $date = request('date', today()->toDateString());
 
+        if ($this->collectionDay($date)?->imported) {
+            $day = Carbon::parse($date);
+            $periodData = app(ActualCollections::class)->reportFees($day->year, $day->month)->only([$date]);
+            $periodLabels = [$date => $day->format('m/d/Y')];
+            $feeTypes = $this->feeTypesForReport($periodData);
+
+            return Pdf::loadView('reports.monthly', [
+                'month' => $day->format('Y-m'), 'reportDate' => $date, 'periodLabels' => $periodLabels,
+                'dailyData' => $periodData, 'feeTypes' => $feeTypes,
+            ])->download("daily-report-{$date}.pdf");
+        }
+
         $transactions = Transaction::with(['stakeholder', 'items.feeType'])
             ->whereDate('transaction_date', $date)
             ->get();
@@ -77,8 +93,8 @@ class ReportController extends Controller
         $pdf = Pdf::loadView('reports.daily', [
             'date' => $date,
             'transactions' => $transactions,
-            'total' => (float) $transactions->sum('total_amount'),
-            'count' => $transactions->count(),
+            'total' => (float) $transactions->where('status', 'completed')->sum('total_amount'),
+            'count' => $transactions->where('status', 'completed')->count(),
             'feeTypes' => $feeTypes,
         ]);
 
@@ -89,7 +105,7 @@ class ReportController extends Controller
     {
         $month = request('month', now()->format('Y-m'));
 
-        $rows = RevenueHistory::whereRaw("DATE_FORMAT(revenue_date, '%Y-%m') = ?", [$month])->get();
+        $rows = $this->periodRevenue((int) substr($month, 0, 4), (int) substr($month, 5, 2));
 
         return response()->json([
             'month' => $month,
@@ -103,7 +119,7 @@ class ReportController extends Controller
     {
         $year = request('year', now()->year);
 
-        $rows = RevenueHistory::whereYear('revenue_date', $year)->get();
+        $rows = $this->periodRevenue((int) $year);
 
         return response()->json([
             'year' => (int) $year,
@@ -113,11 +129,31 @@ class ReportController extends Controller
         ]);
     }
 
+    private function collectionDay(string $date): ?object
+    {
+        return app(ActualCollections::class)->days()->where('revenue_date', $date)->first();
+    }
+
+    private function periodRevenue(int $year, ?int $month = null)
+    {
+        return app(ActualCollections::class)->days()
+            ->whereYear('revenue_date', $year)
+            ->when($month, fn ($query) => $query->whereMonth('revenue_date', $month))
+            ->orderBy('revenue_date')->get();
+    }
+
+    private function feeTypesForReport($periodData)
+    {
+        $feeNames = FeeType::orderBy('fee_name')->pluck('fee_name');
+        return $feeNames->merge($periodData->flatMap(fn ($row) => $row->keys()))
+            ->unique()->sort()->values()->map(fn ($name) => (object) ['fee_name' => $name]);
+    }
+
     public function annualExcel()
     {
         $year = request('year', now()->year);
 
-        $rows = RevenueHistory::whereYear('revenue_date', $year)->get(['revenue_date', 'total_revenue', 'transaction_count']);
+        $rows = $this->periodRevenue((int) $year);
 
         $totalRevenue = (float) $rows->sum('total_revenue');
         $totalTransactions = (int) $rows->sum('transaction_count');
@@ -142,13 +178,7 @@ class ReportController extends Controller
     {
         $year = request('year', now()->year);
 
-        $transactions = Transaction::with(['items.feeType'])
-            ->whereYear('transaction_date', $year)
-            ->get();
-
-        $monthlyData = $transactions->groupBy(
-            fn ($tx) => Carbon::parse($tx->transaction_date)->format('Y-m')
-        );
+        $monthlyData = app(ActualCollections::class)->reportFees((int) $year);
 
         $periodLabels = [];
         for ($m = 1; $m <= 12; $m++) {
@@ -156,7 +186,7 @@ class ReportController extends Controller
             $periodLabels[$date->format('Y-m')] = $date->format('F Y');
         }
 
-        $feeTypes = FeeType::orderBy('fee_name')->get(['id', 'fee_name']);
+        $feeTypes = $this->feeTypesForReport($monthlyData);
 
         $grandTotal = 0.0;
         $colTotals = [];
@@ -181,20 +211,14 @@ class ReportController extends Controller
         $month = request('month', now()->format('Y-m'));
         $start = Carbon::createFromFormat('Y-m-d', $month.'-01')->startOfDay();
 
-        $transactions = Transaction::with(['items.feeType'])
-            ->whereRaw("DATE_FORMAT(transaction_date, '%Y-%m') = ?", [$month])
-            ->get();
-
-        $dailyData = $transactions->groupBy(
-            fn ($tx) => Carbon::parse($tx->transaction_date)->format('Y-m-d')
-        );
+        $dailyData = app(ActualCollections::class)->reportFees($start->year, $start->month);
 
         $periodLabels = [];
         for ($d = $start->copy(); $d->month === $start->month; $d->addDay()) {
             $periodLabels[$d->format('Y-m-d')] = $d->format('m/d/Y');
         }
 
-        $feeTypes = FeeType::orderBy('fee_name')->get(['id', 'fee_name']);
+        $feeTypes = $this->feeTypesForReport($dailyData);
 
         $grandTotal = 0.0;
         $colTotals = [];
@@ -218,8 +242,7 @@ class ReportController extends Controller
     {
         $month = request('month', now()->format('Y-m'));
 
-        $rows = RevenueHistory::whereRaw("DATE_FORMAT(revenue_date, '%Y-%m') = ?", [$month])
-            ->get(['revenue_date', 'total_revenue', 'transaction_count']);
+        $rows = $this->periodRevenue((int) substr($month, 0, 4), (int) substr($month, 5, 2));
 
         $totalRevenue = (float) $rows->sum('total_revenue');
         $totalTransactions = (int) $rows->sum('transaction_count');
@@ -300,8 +323,8 @@ class ReportController extends Controller
             'type' => $type,
             'fee_types' => $feeTypes->map(fn ($f) => ['id' => $f->id, 'fee_name' => $f->fee_name]),
             'transactions' => $rows,
-            'grand_total' => (float) $transactions->sum('total_amount'),
-            'count' => $transactions->count(),
+            'grand_total' => (float) $transactions->where('status', 'completed')->sum('total_amount'),
+            'count' => $transactions->where('status', 'completed')->count(),
         ]);
     }
 
@@ -398,7 +421,7 @@ class ReportController extends Controller
         }
 
         $sheet->setCellValue('A'.$row, 'TOTAL');
-        $sheet->setCellValue($col.$row, $transactions->sum('total_amount'));
+        $sheet->setCellValue($col.$row, $transactions->where('status', 'completed')->sum('total_amount'));
 
         $writer = new Xlsx($spreadsheet);
         $tempPath = tempnam(sys_get_temp_dir(), 'transaction_report_').'.xlsx';
@@ -413,6 +436,19 @@ class ReportController extends Controller
     public function dailyXlsx()
     {
         $date = request('date', today()->toDateString());
+
+        if ($this->collectionDay($date)?->imported) {
+            $day = Carbon::parse($date);
+            $periodData = app(ActualCollections::class)->reportFees($day->year, $day->month)->only([$date]);
+            $periodLabels = [$date => $day->format('m/d/Y')];
+            $feeTypes = $this->feeTypesForReport($periodData);
+
+            return $this->generatePeriodReport(
+                $periodData, $feeTypes, $periodLabels,
+                'DAILY COLLECTIONS FOR '.$date,
+                'PMU REPORT TEMPLATE MONTHLY.xlsx', 'daily-report-'.$date
+            );
+        }
 
         $transactions = Transaction::with(['stakeholder', 'items.feeType'])
             ->whereDate('transaction_date', $date)
@@ -431,13 +467,7 @@ class ReportController extends Controller
         $month = request('month', now()->format('Y-m'));
         $start = Carbon::createFromFormat('Y-m-d', $month.'-01')->startOfDay();
 
-        $transactions = Transaction::with(['items.feeType'])
-            ->whereRaw("DATE_FORMAT(transaction_date, '%Y-%m') = ?", [$month])
-            ->get();
-
-        $dailyData = $transactions->groupBy(
-            fn ($tx) => Carbon::parse($tx->transaction_date)->format('Y-m-d')
-        );
+        $dailyData = app(ActualCollections::class)->reportFees($start->year, $start->month);
 
         // Every day of the selected month, so gaps still appear with blank fees
         $periodLabels = [];
@@ -445,7 +475,7 @@ class ReportController extends Controller
             $periodLabels[$d->format('Y-m-d')] = $d->format('Y-m-d');
         }
 
-        $feeTypes = FeeType::orderBy('fee_name')->get(['id', 'fee_name']);
+        $feeTypes = $this->feeTypesForReport($dailyData);
 
         return $this->generatePeriodReport(
             $dailyData,
@@ -464,13 +494,7 @@ class ReportController extends Controller
     {
         $year = (int) request('year', now()->year);
 
-        $transactions = Transaction::with(['items.feeType'])
-            ->whereYear('transaction_date', $year)
-            ->get();
-
-        $monthlyData = $transactions->groupBy(
-            fn ($tx) => Carbon::parse($tx->transaction_date)->format('Y-m')
-        );
+        $monthlyData = app(ActualCollections::class)->reportFees($year);
 
         // All 12 months, so months without data still appear
         $periodLabels = [];
@@ -479,7 +503,7 @@ class ReportController extends Controller
             $periodLabels[$date->format('Y-m')] = $date->format('F Y');
         }
 
-        $feeTypes = FeeType::orderBy('fee_name')->get(['id', 'fee_name']);
+        $feeTypes = $this->feeTypesForReport($monthlyData);
 
         return $this->generatePeriodReport(
             $monthlyData,
@@ -534,7 +558,7 @@ class ReportController extends Controller
             $status = strtolower((string) $tx->status);
             $isCancelled = $status === 'cancelled';
             $isPending = $status === 'pending';
-            $includeInTotals = !($isCancelled || $isPending);
+            $includeInTotals = $status === 'completed';
 
             $rowTotal = 0.0;
             $rowHasValue = false;
@@ -638,7 +662,7 @@ class ReportController extends Controller
         // Every period gets a row, whether or not it has data. Periods with no
         // qualifying transactions keep their label and leave fee cells blank.
         foreach ($periodLabels as $periodKey => $displayLabel) {
-            $transactions = $periodData[$periodKey] ?? collect();
+            $fees = $periodData[$periodKey] ?? collect();
 
             $sheet->setCellValue('A'.$row, $displayLabel);
 
@@ -646,20 +670,7 @@ class ReportController extends Controller
 
             foreach ($feeTypes as $fee) {
                 $feeName = $fee->fee_name;
-                $subtotal = 0.0;
-
-                foreach ($transactions as $tx) {
-                    // Monthly/yearly include pending, exclude cancelled
-                    if (strtolower((string) $tx->status) === 'cancelled') {
-                        continue;
-                    }
-
-                    foreach ($tx->items as $item) {
-                        if ($item->feeType && $item->feeType->fee_name === $feeName) {
-                            $subtotal += (float) $item->subtotal;
-                        }
-                    }
-                }
+                $subtotal = (float) $fees->get($feeName, 0);
 
                 $colTotals[$feeName] = ($colTotals[$feeName] ?? 0.0) + $subtotal;
                 $rowTotal += $subtotal;

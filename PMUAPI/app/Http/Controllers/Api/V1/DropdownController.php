@@ -37,7 +37,7 @@ class DropdownController extends Controller
     public function feeTypes()
     {
         return FeeTypeResource::collection(
-            FeeType::query()->orderBy('fee_name')->get()
+            FeeType::query()->recordable()->orderBy('fee_name')->get()
         );
     }
 

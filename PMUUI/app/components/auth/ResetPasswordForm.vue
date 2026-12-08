@@ -8,8 +8,8 @@ const route = useRoute();
 const router = useRouter();
 const toast = useToast();
 
-const token = computed(() => route.query.token as string);
-const email = computed(() => route.query.email as string);
+const token = computed(() => typeof route.query.token === "string" ? route.query.token : "");
+const email = computed(() => typeof route.query.email === "string" ? route.query.email : "");
 
 const password = ref("");
 const confirmPassword = ref("");
@@ -21,6 +21,7 @@ const showConfirm = ref(false);
 const passwordsMatch = computed(() => password.value === confirmPassword.value);
 
 const handleSubmit = async () => {
+  if (loading.value) return;
   if (!password.value || !confirmPassword.value) {
     toast.add({ title: "Error", description: "Fill in both password fields.", color: "error" });
     return;
@@ -67,49 +68,50 @@ const handleSubmit = async () => {
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-md">
-    <div class="mb-4">
-      <UButton icon="i-lucide-arrow-left" class="border border-primary bg-white text-primary" to="/">Back</UButton>
+  <section class="space-y-6">
+    <div class="space-y-2">
+      <h1 class="text-2xl font-bold text-highlighted sm:text-3xl">Reset Password</h1>
+      <p class="text-sm text-muted">Choose a new password with at least 8 characters.</p>
     </div>
 
-    <h2 class="mb-2 text-3xl font-bold text-slate-800">Reset Password</h2>
-    <p class="mb-8 text-slate-500">Enter your new password below.</p>
-
-    <UForm @submit.prevent="handleSubmit" class="w-full" :disabled="loading">
-      <UFormField label="New Password" class="text-xl">
-        <UInput v-model="password" size="xl" placeholder="New Password" color="secondary"
-          :type="showPassword ? 'text' : 'password'" :ui="{ trailing: 'pe-1', base: 'text-lg px-4 py-4' }" class="w-full"
-          icon="i-lucide-lock">
+    <UForm v-if="token && email" class="space-y-4" :disabled="loading" @submit.prevent="handleSubmit">
+      <UFormField label="New Password">
+        <UInput
+          v-model="password" :type="showPassword ? 'text' : 'password'" autocomplete="new-password"
+          size="lg" class="w-full" required
+        >
           <template #trailing>
-            <UButton color="neutral" variant="link" size="sm" :icon="showPassword ? 'i-lucide-eye-off' : 'i-lucide-eye'"
-              :aria-label="showPassword ? 'Hide password' : 'Show password'" :aria-pressed="showPassword"
-              @click="showPassword = !showPassword" />
+            <UButton
+              type="button" color="neutral" variant="link" size="sm"
+              :icon="showPassword ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+              :aria-label="showPassword ? 'Hide new password' : 'Show new password'" :aria-pressed="showPassword"
+              @click="showPassword = !showPassword"
+            />
           </template>
         </UInput>
       </UFormField>
-
-      <UFormField label="Confirm Password" class="text-xl">
-        <UInput v-model="confirmPassword" size="xl" placeholder="Confirm Password" color="secondary"
-          :type="showConfirm ? 'text' : 'password'" :ui="{ trailing: 'pe-1', base: 'text-lg px-4 py-4' }" class="w-full"
-          icon="i-lucide-lock">
+      <UFormField label="Confirm Password">
+        <UInput
+          v-model="confirmPassword" :type="showConfirm ? 'text' : 'password'" autocomplete="new-password"
+          size="lg" class="w-full" required
+        >
           <template #trailing>
-            <UButton color="neutral" variant="link" size="sm" :icon="showConfirm ? 'i-lucide-eye-off' : 'i-lucide-eye'"
-              :aria-label="showConfirm ? 'Hide password' : 'Show password'" :aria-pressed="showConfirm"
-              @click="showConfirm = !showConfirm" />
+            <UButton
+              type="button" color="neutral" variant="link" size="sm"
+              :icon="showConfirm ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+              :aria-label="showConfirm ? 'Hide confirmation password' : 'Show confirmation password'"
+              :aria-pressed="showConfirm" @click="showConfirm = !showConfirm"
+            />
           </template>
         </UInput>
       </UFormField>
-
-      <UButton type="submit" block size="xl" variant="outline" color="neutral"
-        class="h-16 rounded-xl text-xl font-semibold mt-6" :loading="loading" :disabled="!passwordsMatch">
-        Reset Password
-      </UButton>
+      <UButton type="submit" block size="lg" class="min-h-11" :loading="loading">Reset Password</UButton>
     </UForm>
-
-    <div class="mt-6 text-center">
-      <p class="text-slate-500">
-        <UButton variant="link" color="primary" size="sm" to="/"> Back to login </UButton>
-      </p>
+    <div v-else class="space-y-2 text-sm">
+      <p class="text-muted">This reset link is incomplete.</p>
+      <NuxtLink to="/forgot-password" class="font-medium text-primary underline underline-offset-4">Request a new reset link</NuxtLink>
     </div>
-  </div>
+
+    <NuxtLink to="/" class="text-sm font-medium text-primary underline underline-offset-4">Back to Sign In</NuxtLink>
+  </section>
 </template>

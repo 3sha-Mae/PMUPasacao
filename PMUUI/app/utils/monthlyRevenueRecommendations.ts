@@ -9,7 +9,11 @@ type ForecastDay = {
   forecast_date: string;
   predicted_revenue: number | string | null;
   id?: number;
+  model_version?: string | null;
 };
+
+export const workbookSarimaModel = "sarima-workbook-v1";
+export const retrospectiveSarimaModel = "sarima-retrospective-v1";
 
 export function summarizeMonthlyForecasts(year: number, forecasts: ForecastDay[]) {
   const byDate = new Map<string, ForecastDay>();
@@ -31,6 +35,8 @@ export function summarizeMonthlyForecasts(year: number, forecasts: ForecastDay[]
       month: index,
       totalRevenue: prediction,
       count: days.length,
+      workbookDays: days.filter(([, row]) => row.model_version === workbookSarimaModel).length,
+      retrospectiveDays: days.filter(([, row]) => row.model_version === retrospectiveSarimaModel).length,
       daysInMonth: new Date(Date.UTC(year, month, 0)).getUTCDate(),
     };
   });

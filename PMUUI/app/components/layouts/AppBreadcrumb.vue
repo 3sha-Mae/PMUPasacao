@@ -52,7 +52,7 @@ const crumbs = computed(() => {
 </script>
 
 <template>
-  <nav class="text-sm text-slate-500">
+  <nav class="text-sm text-muted">
     <ul class="flex flex-wrap items-center gap-2">
       <li
         v-for="(crumb, index) in crumbs"
@@ -64,14 +64,14 @@ const crumbs = computed(() => {
         <NuxtLink
           v-if="index < crumbs.length - 1"
           :to="crumb.to"
-          class="transition hover:text-slate-800 hover:underline"
+          class="transition hover:text-highlighted hover:underline"
         >
           {{ crumb.label }}
         </NuxtLink>
 
         <span
           v-else
-          class="font-medium text-slate-800"
+          class="font-medium text-highlighted"
           :aria-current="crumbs.length ? 'page' : undefined"
         >
           {{ crumb.label }}
