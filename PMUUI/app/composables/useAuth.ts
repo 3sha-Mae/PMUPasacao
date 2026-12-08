@@ -12,6 +12,13 @@ const getStoredToken = (): string | null => {
 export const accessToken = ref<string | null>(getStoredToken());
 export const user = ref<any>(null);
 
+export function clearSession() {
+  accessToken.value = null;
+  user.value = null;
+  localStorage.removeItem("access_token");
+  sessionStorage.removeItem("access_token");
+}
+
 export function useAuth() {
   const router = useRouter();
 
@@ -47,10 +54,7 @@ export function useAuth() {
       // ignore network errors on logout
     }
 
-    accessToken.value = null;
-    user.value = null;
-    localStorage.removeItem("access_token");
-    sessionStorage.removeItem("access_token");
+    clearSession();
 
     if (hadToken) {
       try {
@@ -61,10 +65,9 @@ export function useAuth() {
     }
   }
 
-  async function hydrateUser() {
-    if (!accessToken.value || user.value) {
-      return;
-    }
+  async function hydrateUser(force = false) {
+    const token = accessToken.value;
+    if (!token || (!force && user.value)) return;
 
     try {
       const response = (await apiFetch("/v1/auth/me", {
@@ -72,13 +75,11 @@ export function useAuth() {
         throwOnError: true,
       })) as { data?: any };
 
-      if (response?.data) {
+      if (token === accessToken.value && response?.data) {
         user.value = response.data;
       }
     } catch {
-      accessToken.value = null;
-      user.value = null;
-      localStorage.removeItem("access_token");
+      // apiFetch clears expired sessions. Keep the last profile during a temporary network failure.
     }
   }
 

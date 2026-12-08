@@ -18,7 +18,8 @@ const { can } = usePermissions();
 const toast = useToast();
 const { registerRefresh } = useRouteRefresh()
 
-const tab = ref<"roles" | "users">("roles");
+const tab = ref<"roles" | "users">(can("view roles") ? "roles" : "users");
+const { user: signedInUser } = useAuth();
 
 const roles = ref<any[]>([]);
 const roleDropdown = ref<any[]>([]);
@@ -61,6 +62,9 @@ const roleForm = reactive({
 const showUserModal = ref(false);
 const editingUser = ref<any>(null);
 const viewingUser = ref(false);
+const editingOwnAccount = computed(() =>
+  editingUser.value !== null && editingUser.value.id === signedInUser.value?.id,
+);
 const userForm = reactive({
   name: "",
   email: "",
@@ -232,7 +236,7 @@ async function saveUser() {
     name: userForm.name,
     email: userForm.email,
     status: userForm.status,
-    roles: userForm.roles,
+    roles: editingOwnAccount.value ? undefined : userForm.roles,
   };
   if (userForm.password) payload.password = userForm.password;
 
@@ -350,8 +354,8 @@ const userStatus = ref<SelectItem[]>([
     </div>
 
     <div class="flex gap-2">
-      <UButton :variant="tab === 'roles' ? 'solid' : 'soft'" @click="tab = 'roles'">Roles &amp; Permissions</UButton>
-      <UButton :variant="tab === 'users' ? 'solid' : 'soft'" @click="tab = 'users'">Users</UButton>
+      <UButton v-if="can('view roles')" :variant="tab === 'roles' ? 'solid' : 'soft'" @click="tab = 'roles'">Roles &amp; Permissions</UButton>
+      <UButton v-if="can('view users')" :variant="tab === 'users' ? 'solid' : 'soft'" @click="tab = 'users'">Users</UButton>
     </div>
 
     <!-- Roles -->
@@ -414,7 +418,7 @@ const userStatus = ref<SelectItem[]>([
           <div class="flex gap-2">
             <UButton v-if="can('view roles')" size="xs" color="info" variant="ghost"
               @click="openViewRoleModal(row.original)" icon="i-lucide-eye" />
-            <UButton v-if="can('edit roles')" size="xs" color="secondary" icon="i-lucide-edit"
+            <UButton v-if="can('edit roles')" size="xs" color="secondary" icon="i-lucide-edit" aria-label="Edit role" title="Edit role"
               @click="openEditRoleModal(row.original)" />
             <UButton v-if="can('delete roles')" size="xs" color="error" icon="i-lucide-trash"
               @click="removeRole(row.original)" />
@@ -472,7 +476,7 @@ const userStatus = ref<SelectItem[]>([
               </UFormField>
               <UFormField label="Roles">
                 <USelect class="w-full" v-model="userForm.roles" :items="roleOptions" value-key="name" label-key="name"
-                  multiple :disabled="viewingUser" />
+                  multiple :disabled="viewingUser || editingOwnAccount" />
               </UFormField>
             </div>
           </div>
@@ -493,7 +497,7 @@ const userStatus = ref<SelectItem[]>([
             <UButton v-if="can('view users')" size="xs" color="info" variant="ghost" @click="openViewUser(row.original)"
               icon="i-lucide-eye" />
             <UButton v-if="can('edit users')" size="xs" color="secondary" @click="openEditUser(row.original)"
-              icon="i-lucide-edit" />
+              icon="i-lucide-edit" aria-label="Edit account" title="Edit account" />
             <UButton v-if="can('delete users')" size="xs" color="error" @click="removeUser(row.original)"
               icon="i-lucide-trash" />
           </div>

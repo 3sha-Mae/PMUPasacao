@@ -1,4 +1,4 @@
-export default defineNuxtRouteMiddleware((to) => {
+export default defineNuxtRouteMiddleware(async (to, from) => {
   if (import.meta.server) {
     return;
   }
@@ -10,9 +10,27 @@ export default defineNuxtRouteMiddleware((to) => {
     return;
   }
 
-  const { accessToken } = useAuth();
+  const { accessToken, hydrateUser } = useAuth();
+  if (!accessToken.value) return navigateTo("/");
 
-  if (!accessToken.value) {
-    return navigateTo("/");
+  await hydrateUser(from.matched.length > 0);
+  if (!accessToken.value) return navigateTo("/");
+
+  const { can, isPortManager } = usePermissions();
+  if (normalizedPath === "/cms/accounts") {
+    if (!isPortManager() || (!can("view users") && !can("view roles"))) return navigateTo("/dashboard");
+    return;
+  }
+
+  const protectedPages = {
+    "/cms": "view settings",
+    "/revenue": "view reports",
+    "/reports": "view reports",
+    "/audit-logs": "view audit logs",
+  };
+  for (const [path, permission] of Object.entries(protectedPages)) {
+    if ((normalizedPath === path || normalizedPath.startsWith(path + "/")) && !can(permission)) {
+      return navigateTo("/dashboard");
+    }
   }
 });

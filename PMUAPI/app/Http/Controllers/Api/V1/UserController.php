@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
 
 class UserController extends Controller
 {
@@ -36,6 +38,7 @@ class UserController extends Controller
 
         $data['password'] = Hash::make($data['password']);
 
+        abort_if(! empty($data['roles']) && ! $request->user()->hasRole('Port Manager'), 403, 'Only Port Managers can assign account roles.');
         $user = User::create($data);
 
         $this->logAudit('create', 'users', $user->id, null, $this->modelToArray($user, ['name', 'email', 'status']));
@@ -54,26 +57,29 @@ class UserController extends Controller
 
     public function update(Request $request, User $user)
     {
+        $actor = $request->user();
+        $editingOwnAccount = $actor->is($user);
+        abort_unless($editingOwnAccount || $actor->hasRole('Port Manager'), 403, 'Only Port Managers can edit another account.');
+
         $data = $request->validate([
             'name' => 'sometimes|required|string',
             'email' => 'sometimes|required|email|unique:users,email,'.$user->id,
             'password' => 'nullable|string|min:8',
             'status' => 'nullable|in:active,inactive',
             'roles' => 'nullable|array',
-            'roles.*' => 'string|exists:roles,name',
+            'roles.*' => ['string', Rule::exists('roles', 'name')->where('guard_name', 'web')],
             'current_password' => 'nullable|string',
         ]);
 
         if (isset($data['current_password'])) {
-            $authenticatedUser = $request->user();
-            if (! Hash::check($data['current_password'], $authenticatedUser->password)) {
+            if (! Hash::check($data['current_password'], $actor->password)) {
                 return response()->json(['message' => 'Password is incorrect'], 422);
             }
         }
 
-        $oldValues = $this->modelToArray($user, ['name', 'email', 'status']);
-
-        unset($data['current_password']);
+        $roles = $data['roles'] ?? null;
+        abort_if($roles !== null && $editingOwnAccount, 403, 'You cannot change your own account roles.');
+        unset($data['current_password'], $data['roles']);
 
         if (! empty($data['password'])) {
             $data['password'] = Hash::make($data['password']);
@@ -81,15 +87,23 @@ class UserController extends Controller
             unset($data['password']);
         }
 
-        $user->update($data);
+        return DB::transaction(function () use ($user, $data, $roles) {
+            $user = User::query()->lockForUpdate()->findOrFail($user->id);
+            $oldValues = $this->modelToArray($user, ['name', 'email', 'status']);
+            $oldValues['roles'] = $user->getRoleNames()->values()->all();
 
-        if (isset($data['roles'])) {
-            $user->syncRoles($data['roles']);
-        }
+            $user->update($data);
+            if ($roles !== null) {
+                $user->syncRoles($roles);
+            }
+            $user->load('roles', 'permissions');
 
-        $this->logAudit('update', 'users', $user->id, $oldValues, $this->modelToArray($user, ['name', 'email', 'status']));
+            $newValues = $this->modelToArray($user, ['name', 'email', 'status']);
+            $newValues['roles'] = $user->getRoleNames()->values()->all();
+            $this->logAudit('update', 'users', $user->id, $oldValues, $newValues);
 
-        return new UserResource($user->load('roles', 'permissions'));
+            return new UserResource($user);
+        });
     }
 
     public function destroy(User $user)
