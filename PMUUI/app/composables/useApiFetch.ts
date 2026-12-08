@@ -1,6 +1,6 @@
 // composables/useApiFetch.ts
 import { ref } from "vue";
-import { accessToken } from "./useAuth";
+import { accessToken, clearSession } from "./useAuth";
 
 export const loading = ref(false);
 let requestCount = 0;
@@ -25,6 +25,7 @@ export async function apiFetch<T = any>(
   init: ApiFetchOptions = {},
 ): Promise<Response | T> {
   const config = useRuntimeConfig();
+  const router = useRouter();
   const baseURL = config.public.apiBase + "/api" as string;
   // + "/api"
 
@@ -59,13 +60,14 @@ export async function apiFetch<T = any>(
       signal: controller.signal,
     });
 
+  const token = accessToken.value;
   let response: Response;
 
   requestCount++;
   loading.value = true;
 
   try {
-    response = await execute(accessToken.value);
+    response = await execute(token);
   } catch (err: any) {
     clearTimeout(timeoutId);
     if (err.name === "AbortError") {
@@ -79,13 +81,9 @@ export async function apiFetch<T = any>(
   }
 
   if (response.status === 401) {
-    if (accessToken.value) {
-      try {
-        const auth = useAuth();
-        auth.logout();
-      } catch {
-        // ignore errors during logout redirect
-      }
+    if (token && token === accessToken.value) {
+      clearSession();
+      if (input !== "/v1/auth/me") void router.push("/");
     }
     throw new Error("Unauthorized");
   }
