@@ -14,7 +14,6 @@ const props = defineProps<{
 type ServiceAction = {
   service: string;
   revenue: number | null;
-  baseline: number | null;
   status: "Improve" | "Maintain" | "Insufficient history";
   action: string;
 };
@@ -88,11 +87,6 @@ const columns: TableColumn<ServiceAction>[] = [
     accessorKey: "revenue", header: "Actual revenue",
     meta: { class: { th: "text-right", td: "text-right tabular-nums" } },
     cell: ({ row }) => row.original.revenue === null ? "—" : pesos.format(row.original.revenue),
-  },
-  {
-    accessorKey: "baseline", header: "Prior 2-month average",
-    meta: { class: { th: "text-right", td: "text-right tabular-nums" } },
-    cell: ({ row }) => row.original.baseline === null ? "—" : pesos.format(row.original.baseline),
   },
   { accessorKey: "status", header: "Recommendation" },
   {

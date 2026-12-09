@@ -114,10 +114,41 @@ class RevenueComparisonTest extends TestCase
         $this->getJson($breakdown.'?year=2026')->assertOk()
             ->assertExactJson([['source' => 'Parking', 'amount' => 10, 'count' => 0]]);
         $this->getJson($breakdown.'?month=12')->assertOk()->assertJsonCount(2)
-            ->assertJsonFragment(['source' => 'Inspection', 'amount' => 70, 'count' => 1]);
+            ->assertJsonFragment(['source' => 'Wharfage', 'amount' => 70, 'count' => 1]);
         $this->getJson('/v1/dashboard/revenue-comparison?unit=day&first=2025-12-01&second=2026-12-01')
             ->assertOk()->assertJsonPath('first.amount', 70)->assertJsonPath('second.amount', 10);
         $this->getJson('/v1/revenue/summary?year=2026')->assertOk()->assertJsonPath('total_revenue', 150);
+    }
+
+    public function test_revenue_breakdown_relabels_only_historical_fee_sources_without_changing_amounts(): void
+    {
+        $user = User::factory()->create();
+        foreach (['view dashboard', 'view reports'] as $name) {
+            $user->givePermissionTo(Permission::create(['name' => $name, 'guard_name' => 'web']));
+        }
+        $this->actingAs($user);
+        $entrance = FeeType::create(['fee_name' => 'Entrance', 'base_rate' => 1]);
+        $inspection = FeeType::create(['fee_name' => 'Inspection', 'base_rate' => 1]);
+        $cashTickets = FeeType::create(['fee_name' => 'Cash Tickets', 'base_rate' => 1]);
+        $this->recordFee($user, $entrance, '2019-12-31', 40);
+        $this->recordFee($user, $entrance, '2020-01-02', 500);
+        $this->recordFee($user, $inspection, '2020-01-02', 100);
+        $this->recordFee($user, $cashTickets, '2020-01-02', 75);
+        $this->recordFee($user, $entrance, '2026-01-02', 250);
+
+        $breakdown = '/v1/dashboard/revenue-breakdown';
+        $this->getJson($breakdown.'?year=2020&month=1')->assertOk()->assertExactJson([
+            ['source' => 'Entrance', 'amount' => 75, 'count' => 1],
+            ['source' => 'Fish Unloading', 'amount' => 500, 'count' => 1],
+            ['source' => 'Wharfage', 'amount' => 100, 'count' => 1],
+        ]);
+        $this->getJson('/v1/revenue/summary?year=2020&month=1')->assertOk()->assertJsonPath('total_revenue', 675);
+        $this->getJson($breakdown.'?year=2026')->assertOk()
+            ->assertExactJson([['source' => 'Entrance', 'amount' => 250, 'count' => 1]]);
+        $this->getJson($breakdown.'?year=2019')->assertOk()
+            ->assertExactJson([['source' => 'Entrance', 'amount' => 40, 'count' => 1]]);
+        $this->getJson($breakdown.'?month=1')->assertOk()
+            ->assertJsonFragment(['source' => 'Entrance', 'amount' => 325, 'count' => 2]);
     }
 
     public function test_service_recommendations_match_reported_days_until_month_close(): void

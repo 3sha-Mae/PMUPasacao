@@ -80,7 +80,7 @@ class DashboardController extends Controller
             'month' => 'nullable|integer|between:1,12',
         ]);
 
-        $query = $this->displayedRevenueByFeeSource();
+        $query = $this->displayedRevenueByFeeSource(useHistoricalLabels: true);
 
         if (isset($period['year'])) {
             $query->whereYear('revenue_date', $period['year']);
@@ -226,9 +226,9 @@ class DashboardController extends Controller
         return app(ActualCollections::class)->byFee();
     }
 
-    private function displayedRevenueByFeeSource(): Builder
+    private function displayedRevenueByFeeSource(bool $useHistoricalLabels = false): Builder
     {
-        return $this->revenueByFeeSource()->where(function (Builder $query) {
+        return app(ActualCollections::class)->byFee($useHistoricalLabels)->where(function (Builder $query) {
             $query->whereYear('revenue_date', '<>', 2026)
                 ->orWhereNotIn(DB::raw('LOWER(TRIM(source))'), FeeType::RETIRED_RECORDING_FEES);
         });

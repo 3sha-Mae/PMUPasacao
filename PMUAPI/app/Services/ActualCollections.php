@@ -39,9 +39,25 @@ class ActualCollections
         return DB::query()->fromSub($receipts->unionAll($imported), 'fee_amounts');
     }
 
-    public function byFee(): Builder
+    public function byFee(bool $useHistoricalLabels = false): Builder
     {
-        return $this->feeRows()
+        $rows = $this->feeRows();
+        if ($useHistoricalLabels) {
+            $rows = DB::query()->fromSub($rows->selectRaw(
+                "revenue_date, revenue, fee_count,
+                CASE WHEN revenue_date >= ? AND revenue_date < ? THEN
+                    CASE LOWER(TRIM(source))
+                        WHEN 'entrance' THEN 'Fish Unloading'
+                        WHEN 'inspection' THEN 'Wharfage'
+                        WHEN 'cash tickets' THEN 'Entrance'
+                        ELSE source
+                    END
+                ELSE source END AS source",
+                ['2020-01-01', '2026-01-01'],
+            ), 'reporting_fee_amounts');
+        }
+
+        return $rows
             ->selectRaw('source, SUM(revenue) AS amount, SUM(fee_count) AS count')
             ->groupBy('source')->orderBy('source');
     }

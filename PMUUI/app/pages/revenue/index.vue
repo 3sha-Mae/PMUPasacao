@@ -25,6 +25,7 @@ type RevenueSource = {
 };
 
 const revenue = ref<RevenueSource[]>([]);
+const actualRevenue = ref<number | null>(null);
 const loading = ref(true);
 const error = ref("");
 let requestId = 0;
@@ -71,8 +72,6 @@ const periodLabel = computed(() => {
   return selectedYear.value ? String(selectedYear.value) : "All dates";
 });
 
-const revenueIncludes2026 = computed(() => selectedYear.value === null || selectedYear.value === 2026);
-const revenueTotalTitle = computed(() => revenueIncludes2026.value ? "Fee Revenue" : "Total Revenue");
 const totalRevenue = computed(() =>
   revenue.value.reduce((total, source) => total + Number(source.amount), 0),
 );
@@ -128,17 +127,20 @@ const fetchRevenue = async (year: number | null, month: number | null) => {
   if (year) params.set("year", String(year));
   if (month) params.set("month", String(month));
   const query = params.size ? `?${params}` : "";
-  try {
-    const breakdown = await apiFetch<RevenueSource[]>(`/v1/dashboard/revenue-breakdown${query}`, {
-      parseJson: true,
-      throwOnError: true,
-    });
-    if (id === requestId) revenue.value = breakdown as RevenueSource[];
-  } catch {
-    if (id === requestId) error.value = "Unable to load the fee breakdown for the selected period.";
-  } finally {
-    if (id === requestId) loading.value = false;
+  const [breakdown, summary] = await Promise.allSettled([
+    apiFetch<RevenueSource[]>(`/v1/dashboard/revenue-breakdown${query}`, { parseJson: true }),
+    apiFetch<{ total_revenue: number }>(`/v1/revenue/summary${query}`, { parseJson: true }),
+  ]);
+  if (id !== requestId) return;
+  if (breakdown.status === "fulfilled") {
+    revenue.value = breakdown.value as RevenueSource[];
+  } else {
+    error.value = "Unable to load the fee breakdown for the selected period.";
   }
+  actualRevenue.value = summary.status === "fulfilled"
+    ? (summary.value as { total_revenue: number }).total_revenue
+    : null;
+  loading.value = false;
 };
 
 onMounted(() => {
@@ -218,19 +220,19 @@ const columns: TableColumn<(typeof rankedRevenue.value)[number]>[] = [
 
     <div v-else class="pmu-page">
       <UAlert v-if="error" color="error" :title="error" />
-      <div v-else class="grid gap-4 sm:grid-cols-3">
+      <div class="grid gap-4 sm:grid-cols-3">
         <UCard>
-          <template #header>{{ revenueTotalTitle }}</template>
-          <p class="text-2xl font-bold text-highlighted">{{ totalRevenueLabel }}</p>
-          <p class="text-sm text-muted">
-            {{ revenueIncludes2026 ? 'Sum of displayed fees.' : 'Sum of recorded fee amounts.' }}
+          <template #header>Actual Revenue</template>
+          <p class="text-2xl font-bold text-highlighted">
+            {{ actualRevenue === null ? 'Unavailable' : currency(actualRevenue) }}
           </p>
+          <p class="text-sm text-muted">{{ periodLabel }}</p>
         </UCard>
-        <UCard>
+        <UCard v-if="!error">
           <template #header>Total Fee Items</template>
           <p class="text-2xl font-bold text-highlighted">{{ totalFeeItems.toLocaleString("en-PH") }}</p>
         </UCard>
-        <UCard>
+        <UCard v-if="!error">
           <template #header>Revenue Sources</template>
           <p class="text-2xl font-bold text-highlighted">{{ revenue.length }}</p>
         </UCard>
@@ -332,7 +334,7 @@ const columns: TableColumn<(typeof rankedRevenue.value)[number]>[] = [
                   class="revenue-donut-total whitespace-nowrap font-semibold leading-tight tabular-nums text-highlighted"
                   :style="{ '--revenue-label-length': totalRevenueLabel.length }"
                 >{{ totalRevenueLabel }}</p>
-                <p class="revenue-donut-caption whitespace-nowrap text-muted">{{ revenueTotalTitle }}</p>
+                <p class="revenue-donut-caption whitespace-nowrap text-muted">Displayed Fee Revenue</p>
               </template>
             </div>
           </div>
