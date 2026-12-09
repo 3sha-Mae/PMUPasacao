@@ -194,6 +194,10 @@ class RevenueComparisonTest extends TestCase
             ->assertJsonFragment(['service' => 'Entrance', 'revenue' => 60, 'baseline' => 150, 'status' => 'Improve'])
             ->assertJsonFragment(['service' => 'Parking', 'revenue' => 75, 'baseline' => 75, 'status' => 'Maintain'])
             ->assertJsonFragment(['service' => 'Rental', 'revenue' => 10, 'baseline' => 0, 'status' => 'Insufficient history']);
+        $this->assertSame(
+            'Collect all applicable entry fees from visitors and vehicle operators. Record each payment.',
+            collect($response->json('services'))->firstWhere('service', 'Entrance')['action'],
+        );
         $this->assertTrue(collect($response->json('services'))->every(fn ($row) => filled($row['action'])));
         $this->getJson($path.'?year=2026&month=9')->assertOk()->assertJsonFragment([
             'service' => 'Parking', 'baseline' => null, 'status' => 'Insufficient history',

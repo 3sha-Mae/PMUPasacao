@@ -141,40 +141,40 @@ class DashboardController extends Controller
 
         $actions = [
             'Rental' => [
-                'Promote vacant spaces and follow up with interested renters.',
-                'Keep spaces maintained and follow up on rent payments.',
+                'Promote available spaces. Follow up with interested renters.',
+                'Maintain rental spaces. Follow up on rent payments.',
             ],
             'Entrance' => [
-                'Check that staff record and collect all applicable visitor and vehicle fees.',
-                'Continue monitoring entrances and collecting applicable fees.',
+                'Collect all applicable entry fees from visitors and vehicle operators. Record each payment.',
+                'Monitor entry points. Continue collecting all applicable entry fees.',
             ],
             'Parking' => [
-                'Organize parking areas and record and collect fees from chargeable vehicles.',
-                'Keep parking organized and monitor fee collection.',
+                'Organize the parking areas. Collect and record fees for vehicles subject to parking charges.',
+                'Keep parking areas organized. Monitor fee collections.',
             ],
             'Storage' => [
-                'Tell customers which storage spaces are available for temporary use.',
-                'Keep storage areas clean and safe and record fees consistently.',
+                'Let customers know which spaces are available for temporary storage.',
+                'Keep storage areas clean and safe. Record each storage fee.',
             ],
             'Usage' => [
-                'Coordinate vessel arrivals and departures and verify vessel details and fee collection.',
-                'Continue coordinating with operators and checking usage fees.',
+                'Coordinate vessel arrivals and departures. Verify vessel details. Check that usage fees were collected.',
+                'Stay in touch with vessel operators. Continue checking usage fees.',
             ],
             'Wharfage' => [
-                'Coordinate with cargo owners and verify cargo weights before collecting fees.',
-                'Continue monitoring cargo and recording weights and fees accurately.',
+                'Confirm cargo weights with the owners before collecting wharfage fees.',
+                'Continue monitoring cargo. Record each shipment’s weight and fee accurately.',
             ],
             'Fish Unloading' => [
-                'Coordinate with vessel, trader, and truck operators and count chargeable tubs.',
-                'Keep unloading organized and verify tub counts and fees.',
+                'Coordinate unloading with vessel operators, traders, and truck operators. Count every tub subject to a fee.',
+                'Keep unloading organized. Check that the fees match the tub counts.',
             ],
             'Auxiliary Invoice' => [
-                'Remind fish traders and buyers to secure required invoices before transport.',
-                'Keep invoice processing timely and verify invoices and fees.',
+                'Remind traders and buyers to obtain the required invoices before transporting fish.',
+                'Process invoices promptly. Check each invoice against the applicable fees.',
             ],
             'Accreditation' => [
-                'Remind new and existing stakeholders about registration and renewal.',
-                'Continue renewal reminders and keep stakeholder records current.',
+                'Remind new stakeholders to register. Remind existing stakeholders to renew their accreditation.',
+                'Continue sending renewal reminders. Keep stakeholder records up to date.',
             ],
         ];
 
@@ -198,9 +198,9 @@ class DashboardController extends Controller
                     'Improve' => $recommendations[0],
                     'Maintain' => $recommendations[1],
                     default => match (true) {
-                        $actual === null => 'Verify and record this month’s fee collections before assessing performance.',
+                        $actual === null => 'Confirm this month’s fee collections. Record them before assessing performance.',
                         $baseline === null => 'Reconcile fee collections for the two comparison months.',
-                        default => 'Verify whether the service had no collections in the previous two months.',
+                        default => 'Check whether this service collected any fees in the previous two months.',
                     },
                 },
             ];
