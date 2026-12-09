@@ -132,7 +132,7 @@ const unwrap = (response: any) => response?.data || response;
   <div class="pmu-page max-w-md">
     <div>
       <!-- <h1 class="text-2xl font-bold">Change Password</h1> -->
-      <p class="text-slate-500">Update your account password.</p>
+      <p class="text-muted">Update your account password.</p>
     </div>
 
     <UCard>
@@ -160,7 +160,7 @@ const unwrap = (response: any) => response?.data || response;
             placeholder="Enter new password"
           />
           <template #hint>
-            <ul class="text-xs text-slate-500 space-y-1 mt-1">
+            <ul class="text-xs text-muted space-y-1 mt-1">
               <li>At least 6 characters</li>
               <li>At least 1 uppercase letter (A-Z)</li>
               <li>At least 1 lowercase letter (a-z)</li>

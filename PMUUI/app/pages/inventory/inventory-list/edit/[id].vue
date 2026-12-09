@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import InventoryEditStatus from "~/components/inventory/InventoryEditStatus.vue";
 import { apiFetch } from "~/composables/useApiFetch";
 import type { SelectItem } from "@nuxt/ui";
 
@@ -9,7 +8,6 @@ definePageMeta({
 
 const route = useRoute();
 const id = route.params.id;
-const currentStatus = ref<string | null>(null);
 const itemLoaded = ref(false);
 
 const form = reactive({
@@ -18,7 +16,6 @@ const form = reactive({
   category_type: "supplies",
   quantity: 0,
   unit: "pcs",
-  status: "keep",
   minimum_stock: 0,
   reorder_quantity: 0,
   average_daily_usage: 0,
@@ -26,7 +23,6 @@ const form = reactive({
 
 onMounted(async () => {
   const item = await apiFetch(`/v1/inventory/items/${id}`, { parseJson: true });
-  currentStatus.value = item.data.status;
   Object.assign(form, {
     item_name: item.data.item_name,
     category: item.data.category,
@@ -40,15 +36,23 @@ onMounted(async () => {
   itemLoaded.value = true;
 });
 
-function save() {
+const saveError = ref("");
+
+async function save() {
   if (!itemLoaded.value) return;
-  apiFetch(`/v1/inventory/items/${id}/update`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...form, status: form.status === "keep" ? undefined : form.status }),
-    parseJson: true,
-    throwOnError: true,
-  }).then(() => useRouter().push("/inventory/inventory-list"));
+  saveError.value = "";
+  try {
+    await apiFetch(`/v1/inventory/items/${id}/update`, {
+      method: "POST",
+      body: JSON.stringify({ ...form, status: form.status === "keep" ? undefined : form.status }),
+      parseJson: true,
+      throwOnError: true,
+    });
+    await useRouter().push("/inventory/inventory-list");
+  } catch (error) {
+    const failure = error as { body?: { message?: string } };
+    saveError.value = failure.body?.message ?? "Unable to save this item.";
+  }
 }
 
 const categoryType = ref<SelectItem[]>([
@@ -73,6 +77,7 @@ const categoryType = ref<SelectItem[]>([
     <h1 class="text-2xl font-bold mb-8">Edit Inventory Item #{{ id }}</h1>
 
     <UForm :state="form" class="pmu-form" @submit="save">
+      <p v-if="saveError" role="alert" class="text-sm text-error">{{ saveError }}</p>
       <UFormField label="Item Name">
         <UInput v-model="form.item_name" class="w-full" />
       </UFormField>
@@ -112,8 +117,6 @@ const categoryType = ref<SelectItem[]>([
           <UInput type="number" step="0.01" v-model="form.average_daily_usage" class="w-full" />
         </UFormField>
       </div>
-
-      <InventoryEditStatus v-model="form.status" :current-status="currentStatus" />
 
       <div class="flex flex-wrap gap-2">
         <UButton type="submit" :disabled="!itemLoaded"> Save </UButton>

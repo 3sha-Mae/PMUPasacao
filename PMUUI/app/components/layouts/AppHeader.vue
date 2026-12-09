@@ -40,7 +40,7 @@ const formatted = computed(() =>
       <div class="flex min-w-0 items-center gap-1 sm:gap-4">
         <slot />
         <div class="min-w-0">
-          <h1 class="truncate text-lg font-bold leading-tight text-slate-800 dark:text-slate-100 sm:text-3xl">
+          <h1 class="truncate text-lg font-bold leading-tight text-highlighted dark:text-slate-100 sm:text-3xl">
             {{ pageTitle }}
           </h1>
           <p class="mt-1 hidden truncate text-sm text-muted sm:block">

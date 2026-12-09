@@ -12,7 +12,7 @@ watch(() => route.path, () => { navigationOpen.value = false; });
 <template>
   <div class="pmu-shell flex h-dvh overflow-hidden bg-slate-100 dark:bg-slate-900">
 
-    <AppSidebar collapsible id="desktop-sidebar" class="hidden shrink-0 lg:flex" />
+    <AppSidebar id="desktop-sidebar" class="hidden shrink-0 lg:flex" />
 
     <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
 

@@ -8,18 +8,138 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class InventoryStockPlanningTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_stock_classification_uses_the_minimum_and_budget_uses_the_target(): void
+    {
+        $user = User::factory()->create();
+        foreach (['view inventory', 'view inventory planning', 'edit inventory'] as $name) {
+            $user->givePermissionTo(Permission::create(['name' => $name, 'guard_name' => 'web']));
+        }
+        $this->actingAs($user);
+        $item = InventoryItem::create([
+            'item_name' => 'Utility buckets', 'category' => 'Materials', 'unit' => 'pcs',
+            'minimum_stock' => 20, 'price' => 100,
+        ]);
+        $endpoint = "/v1/inventory/items/{$item->id}";
+
+        foreach ([[20, 'available', 0], [19, 'low_stock', 1], [4, 'low_stock', 16], [0, 'out_of_stock', 20]] as [$stock, $status, $order]) {
+            $item->update(['quantity' => $stock]);
+            $this->getJson($endpoint)->assertOk()
+                ->assertJsonPath('data.stock_status', $status)
+                ->assertJsonPath('data.replenishment_target', 20)
+                ->assertJsonPath('data.effective_low_stock_threshold', 19);
+            $this->getJson("/v1/inventory/items?status={$status}")->assertOk()->assertJsonPath('data.0.id', $item->id);
+            $this->getJson('/v1/inventory/planning')->assertOk()
+                ->assertJsonPath('recommended_stock.0.stock_status', $status)
+                ->assertJsonPath('recommended_stock.0.suggested_order', $order);
+        }
+
+        $item->update(['quantity' => 6, 'restock_target' => 20]);
+        $this->postJson($endpoint.'/update', ['low_stock_threshold' => 20])
+            ->assertUnprocessable()->assertJsonValidationErrors('low_stock_threshold');
+        $this->postJson($endpoint.'/update', ['low_stock_threshold' => 6])->assertOk()
+            ->assertJsonPath('data.stock_status', 'low_stock');
+        $this->postJson($endpoint.'/update', ['low_stock_threshold' => null])->assertOk()
+            ->assertJsonPath('data.stock_status', 'low_stock');
+
+        $item->update(['quantity' => 0, 'minimum_stock' => 0, 'status' => 'inactive']);
+        $this->getJson($endpoint)->assertOk()
+            ->assertJsonPath('data.stock_status', 'out_of_stock')
+            ->assertJsonPath('data.status', 'inactive');
+    }
+
+    public function test_only_the_port_manager_can_change_prices_and_allocation_costs(): void
+    {
+        $manager = User::factory()->create();
+        $staff = User::factory()->create();
+        $edit = Permission::create(['name' => 'edit inventory', 'guard_name' => 'web']);
+        $planning = Permission::create(['name' => 'view inventory planning', 'guard_name' => 'web']);
+        $manager->assignRole(Role::create(['name' => 'Port Manager', 'guard_name' => 'web']));
+        $view = Permission::create(['name' => 'view inventory', 'guard_name' => 'web']);
+        $manager->givePermissionTo($view, $planning);
+        $staff->givePermissionTo($view, $edit, $planning);
+        $item = InventoryItem::create(['item_name' => 'Folders', 'category' => 'Office Supplies', 'unit' => 'pcs', 'price' => 5]);
+        $this->actingAs($staff)->postJson("/v1/inventory/items/{$item->id}/price", ['price' => 10])->assertForbidden();
+        $this->actingAs($manager)->postJson("/v1/inventory/items/{$item->id}/price", ['price' => 10])->assertOk();
+        $this->assertDatabaseHas('inventory_items', ['id' => $item->id, 'price' => 10]);
+        $this->postJson("/v1/inventory/items/{$item->id}/price", ['price' => 10.555])
+            ->assertUnprocessable()->assertJsonValidationErrors('price');
+        $manager->givePermissionTo($edit);
+
+        $allocation = ['month' => '2026-12', 'action' => 'restock', 'urgent' => true, 'quantity' => 2, 'incoming_quantity' => 0];
+        $endpoint = "/v1/inventory/planning/items/{$item->id}/allocation";
+        $this->putJson($endpoint, $allocation + ['unit_cost' => 12])->assertNoContent();
+        $this->actingAs($staff)->putJson($endpoint, [...$allocation, 'unit_cost' => 20])->assertForbidden();
+        $this->putJson($endpoint, [...$allocation, 'unit_cost' => null])->assertForbidden();
+        $this->putJson('/v1/inventory/planning/allocations', [
+            'month' => $allocation['month'], 'entries' => [[
+                ...collect($allocation)->except('month')->all(), 'item_id' => $item->id, 'unit_cost' => 20,
+            ]],
+        ])->assertForbidden();
+        $this->putJson($endpoint, [...$allocation, 'reason' => 'Prioritize it'])->assertNoContent();
+        $this->assertDatabaseHas('inventory_allocations', ['inventory_item_id' => $item->id, 'unit_cost' => 12, 'reason' => 'Prioritize it']);
+    }
+
+    public function test_maximum_stock_budgets_the_first_missing_unit_and_recalculates_after_stock_changes(): void
+    {
+        $manager = User::factory()->create();
+        foreach (['view inventory planning', 'edit inventory'] as $name) {
+            $manager->givePermissionTo(Permission::create(['name' => $name, 'guard_name' => 'web']));
+        }
+        $this->actingAs($manager);
+        $item = InventoryItem::create([
+            'item_name' => 'Cleaning agent', 'category' => 'Materials', 'unit' => 'pcs',
+            'quantity' => 20, 'minimum_stock' => 4, 'price' => 125,
+        ]);
+        $url = "/v1/inventory/planning/items/{$item->id}/minimum-stock";
+        $this->postJson($url, ['id' => $item->id, 'minimum_stock' => 4, 'restock_target' => 4])
+            ->assertOk()->assertJsonPath('item.restock_target', 4);
+        $this->postJson($url, ['id' => $item->id, 'minimum_stock' => 4, 'restock_target' => 3])
+            ->assertUnprocessable()->assertJsonValidationErrors('restock_target');
+        $this->postJson($url, ['id' => $item->id, 'minimum_stock' => 4, 'restock_target' => 20])->assertOk();
+
+        $this->getJson('/v1/inventory/planning')->assertOk()
+            ->assertJsonPath('recommended_stock.0.stock_status', 'available')
+            ->assertJsonPath('recommended_stock.0.suggested_order', 0);
+
+        $stockUrl = "/v1/inventory/items/{$item->id}";
+        foreach ([1, 2] as $missing) {
+            $this->postJson($stockUrl.'/deduct-stock', ['quantity' => 1, 'deduction_reason' => 'operations'])->assertOk();
+            $this->getJson('/v1/inventory/planning')->assertOk()
+                ->assertJsonPath('recommended_stock.0.stock_status', 'available')
+                ->assertJsonPath('recommended_stock.0.suggested_order', $missing)
+                ->assertJsonPath('recommended_stock.0.estimated_cost', $missing * 125);
+        }
+        $this->postJson($stockUrl.'/deduct-stock', ['quantity' => 15, 'deduction_reason' => 'operations'])->assertOk();
+        $this->getJson('/v1/inventory/planning')->assertOk()
+            ->assertJsonPath('recommended_stock.0.stock_status', 'low_stock')
+            ->assertJsonPath('recommended_stock.0.restock_target', 20)
+            ->assertJsonPath('recommended_stock.0.suggested_order', 17)
+            ->assertJsonPath('recommended_stock.0.estimated_cost', 2125);
+
+        $this->postJson($stockUrl.'/deduct-stock', ['quantity' => 3, 'deduction_reason' => 'operations'])->assertOk();
+        $this->getJson('/v1/inventory/planning')->assertOk()
+            ->assertJsonPath('recommended_stock.0.stock_status', 'out_of_stock')
+            ->assertJsonPath('recommended_stock.0.suggested_order', 20);
+
+        $this->postJson($stockUrl.'/add-stock', ['quantity' => 20])->assertOk();
+        $this->getJson('/v1/inventory/planning')->assertOk()->assertJsonPath('recommended_stock.0.suggested_order', 0);
+        $this->postJson($stockUrl.'/update', ['item_name' => 'Cleaner'])->assertOk()->assertJsonPath('data.restock_target', 20);
+        $this->postJson($stockUrl.'/update', ['restock_target' => null])->assertOk()->assertJsonPath('data.restock_target', null);
+    }
+
     public function test_recommendations_use_complete_months_of_classified_operations_issues(): void
     {
         $user = User::factory()->create();
         $user->givePermissionTo(Permission::create(['name' => 'view inventory planning', 'guard_name' => 'web']));
         $this->actingAs($user);
-        $defaults = ['category' => 'Materials', 'quantity' => 12, 'unit' => 'pieces', 'minimum_stock' => 15, 'price' => 10];
+        $defaults = ['category' => 'Materials', 'quantity' => 12, 'unit' => 'pieces', 'minimum_stock' => 0, 'price' => 10];
         $consumable = InventoryItem::create($defaults + ['item_name' => 'Supplies']);
         $untracked = InventoryItem::create(['item_name' => 'Untracked stock', 'quantity' => 20] + $defaults);
         $damaged = InventoryItem::create(['category' => 'Equipment', 'status' => 'damaged', 'item_name' => 'Damaged equipment'] + $defaults);
@@ -105,29 +225,30 @@ class InventoryStockPlanningTest extends TestCase
         $this->actingAs($user);
         $item = InventoryItem::create([
             'item_name' => 'Printer ink', 'category' => 'Office Supplies', 'category_type' => 'supplies',
-            'unit' => 'cartridges', 'quantity' => 6, 'minimum_stock' => 5, 'average_daily_usage' => 2,
+            'unit' => 'cartridges', 'quantity' => 7, 'minimum_stock' => 6, 'low_stock_threshold' => 5, 'average_daily_usage' => 2,
         ]);
         $url = "/v1/inventory/items/{$item->id}";
         $this->getJson($url)->assertOk()->assertJsonPath('data.recommended_action', 'No restock needed');
-        $this->postJson($url.'/deduct-stock', ['quantity' => 1, 'deduction_reason' => 'operations'])
+        $this->postJson($url.'/deduct-stock', ['quantity' => 2, 'deduction_reason' => 'operations'])
             ->assertOk()->assertJsonPath('data.stock_status', 'low_stock')
-            ->assertJsonPath('data.minimum_stock', 5)
+            ->assertJsonPath('data.minimum_stock', 6)
             ->assertJsonPath('data.recommended_action', 'Refill or purchase stock');
         $this->getJson('/v1/inventory/items?status=low_stock')
             ->assertOk()->assertJsonPath('data.0.id', $item->id);
         $this->getJson('/v1/inventory/planning')
-            ->assertOk()->assertJsonPath('recommended_stock.0.action', 'Refill or purchase stock');
+            ->assertOk()->assertJsonPath('recommended_stock.0.action', 'Replenish to maximum');
         $this->postJson($url.'/deduct-stock', ['quantity' => 5, 'deduction_reason' => 'operations'])
             ->assertOk()->assertJsonPath('data.recommended_action', 'Restock now');
         $this->postJson($url.'/add-stock', ['quantity' => 6])
-            ->assertOk()->assertJsonPath('data.minimum_stock', 5)
+            ->assertOk()->assertJsonPath('data.minimum_stock', 6)
             ->assertJsonPath('data.recommended_action', 'No restock needed');
         $this->postJson($url.'/update', ['minimum_stock' => 7])
             ->assertOk()->assertJsonPath('data.minimum_stock', 7)
+            ->assertJsonPath('data.stock_status', 'low_stock')
             ->assertJsonPath('data.recommended_action', 'Refill or purchase stock');
     }
 
-    public function test_restock_request_survives_a_partial_delivery_and_resolves_above_minimum(): void
+    public function test_restock_request_survives_a_partial_delivery_and_resolves_at_minimum(): void
     {
         $viewer = User::factory()->create();
         $manager = User::factory()->create();
@@ -137,7 +258,7 @@ class InventoryStockPlanningTest extends TestCase
         $manager->givePermissionTo($view, $edit);
         $item = InventoryItem::create([
             'item_name' => 'Ink', 'category' => 'Office Supplies', 'unit' => 'cartridges',
-            'quantity' => 2, 'minimum_stock' => 5,
+            'quantity' => 2, 'minimum_stock' => 5, 'restock_target' => 6, 'low_stock_threshold' => 5,
         ]);
         $requestUrl = "/v1/inventory/planning/items/{$item->id}/restock-request";
         $stockUrl = "/v1/inventory/items/{$item->id}";
@@ -154,7 +275,7 @@ class InventoryStockPlanningTest extends TestCase
         $this->getJson('/v1/inventory/planning')->assertOk()
             ->assertJsonPath('recommended_stock.0.stock_status', 'out_of_stock')
             ->assertJsonPath('recommended_stock.0.restock_requested_at', $recordedAt);
-        $this->postJson($stockUrl.'/add-stock', ['quantity' => 5])->assertOk();
+        $this->postJson($stockUrl.'/add-stock', ['quantity' => 4])->assertOk();
         $this->getJson('/v1/inventory/planning')->assertOk()
             ->assertJsonPath('recommended_stock.0.stock_status', 'low_stock')
             ->assertJsonPath('recommended_stock.0.restock_requested_at', $recordedAt);
@@ -175,6 +296,7 @@ class InventoryStockPlanningTest extends TestCase
     {
         $viewer = User::factory()->create();
         $manager = User::factory()->create();
+        $manager->assignRole(Role::create(['name' => 'Port Manager', 'guard_name' => 'web']));
         $view = Permission::create(['name' => 'view inventory planning', 'guard_name' => 'web']);
         $edit = Permission::create(['name' => 'edit inventory', 'guard_name' => 'web']);
         $viewer->givePermissionTo($view);
@@ -212,6 +334,7 @@ class InventoryStockPlanningTest extends TestCase
     {
         $planner = User::factory()->create();
         $editor = User::factory()->create();
+        $editor->assignRole(Role::create(['name' => 'Port Manager', 'guard_name' => 'web']));
         $view = Permission::create(['name' => 'view inventory planning', 'guard_name' => 'web']);
         $planner->givePermissionTo($view);
         $editor->givePermissionTo($view, Permission::create(['name' => 'edit inventory', 'guard_name' => 'web']));

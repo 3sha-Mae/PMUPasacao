@@ -5,19 +5,27 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\TransactionResource;
 use App\Models\FeeType;
-use App\Models\RevenueHistory;
 use App\Models\Transaction;
+use App\Services\DailyTransactionRevenue;
 use App\Services\WeatherService;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class TransactionController extends Controller
 {
     use LogsAudit;
 
+    private const AUDIT_FIELDS = ['stakeholder_id', 'transaction_date', 'or_number', 'status', 'remarks', 'total_amount', 'recorded_by'];
+
+
     public function index()
     {
-        $query = Transaction::with(['stakeholder', 'items.feeType', 'recordedBy'])->latest();
+        $query = Transaction::with(['stakeholder', 'items.feeType', 'recordedBy'])
+            ->latest()
+            ->orderByDesc('id');
 
         if ($orNumber = trim((string) request('or_number', ''))) {
             $query->where('or_number', 'like', "%{$orNumber}%");
@@ -38,7 +46,8 @@ class TransactionController extends Controller
         return TransactionResource::collection($query->get());
     }
 
-    public function store(Request $request)
+
+    public function store(Request $request, DailyTransactionRevenue $revenue)
     {
         $data = $request->validate([
             'stakeholder_id' => 'nullable|exists:stakeholders,id',
@@ -47,72 +56,38 @@ class TransactionController extends Controller
             'status' => 'nullable|in:pending,completed,cancelled',
             'remarks' => 'nullable|string',
             'items' => 'nullable|array',
-            'items.*.fee_type_id' => 'required_with:items|exists:fee_types,id',
+            'items.*.fee_type_id' => [
+                'required_with:items', Rule::in(FeeType::query()->recordable()->pluck('id')->all()),
+            ],
             'items.*.quantity' => 'nullable|integer|min:1',
-        ]);
+        ], ['items.*.fee_type_id.in' => 'Select a fee available for transaction recording.']);
 
-        $items = $data['items'] ?? [];
-        $total = 0;
+        $date = CarbonImmutable::parse($data['transaction_date'])->toDateString();
+        app(WeatherService::class)->fetchForDate($date);
 
-        $transaction = Transaction::create([
-            'stakeholder_id' => $data['stakeholder_id'] ?? null,
-            'transaction_date' => $data['transaction_date'],
-            'or_number' => $data['or_number'] ?? null,
-            'status' => $data['status'] ?? 'completed',
-            'remarks' => $data['remarks'] ?? null,
-            'total_amount' => 0,
-            'recorded_by' => Auth::id(),
-        ]);
-
-        foreach ($items as $item) {
-            $feeType = FeeType::find($item['fee_type_id']);
-            $baseRate = $feeType->base_rate ?? 0;
-            $quantity = max(1, (int) ($item['quantity'] ?? 1));
-            $unitPrice = (float) $baseRate;
-            $subtotal = $unitPrice * $quantity;
-
-            $transaction->items()->create([
-                'fee_type_id' => $item['fee_type_id'],
-                'quantity' => $quantity,
-                'unit_price' => $unitPrice,
-                'subtotal' => $subtotal,
+        $transaction = $revenue->write(function () use ($data, $date, $revenue) {
+            validator($data, ['or_number' => Rule::unique('transactions')])->validate();
+            $transaction = Transaction::create([
+                'stakeholder_id' => $data['stakeholder_id'] ?? null,
+                'transaction_date' => $date,
+                'or_number' => $data['or_number'],
+                'status' => $data['status'] ?? 'completed',
+                'remarks' => $data['remarks'] ?? null,
+                'total_amount' => 0,
+                'recorded_by' => Auth::id(),
             ]);
+            $this->replaceItems($transaction, $data['items'] ?? []);
 
-            $total += $subtotal;
-        }
+            if ($transaction->status === 'completed') {
+                $revenue->refresh([$date]);
+            }
 
-        $transaction->update(['total_amount' => $total]);
+            $this->logAudit('create', 'transactions', $transaction->id, null, $this->modelToArray($transaction, self::AUDIT_FIELDS));
 
-        $this->updateRevenueHistory($data['transaction_date'], $total);
+            return $transaction;
+        });
 
-        $weatherService = app(WeatherService::class);
-        $weatherService->fetchForDate($data['transaction_date']);
-
-        $this->logAudit('create', 'transactions', $transaction->id, null, $this->modelToArray($transaction, ['stakeholder_id', 'transaction_date', 'or_number', 'status', 'remarks', 'total_amount', 'recorded_by']));
-
-        return new TransactionResource(
-            $transaction->load(['stakeholder', 'items.feeType', 'recordedBy'])
-        );
-    }
-
-    protected function updateRevenueHistory($date, $amount)
-    {
-        $revenueDate = is_string($date) ? $date : $date->toDateString();
-
-        $existing = RevenueHistory::where('revenue_date', $revenueDate)->first();
-
-        if ($existing) {
-            $existing->update([
-                'total_revenue' => $existing->total_revenue + $amount,
-                'transaction_count' => $existing->transaction_count + 1,
-            ]);
-        } else {
-            RevenueHistory::create([
-                'revenue_date' => $revenueDate,
-                'total_revenue' => $amount,
-                'transaction_count' => 1,
-            ]);
-        }
+        return $this->show($transaction);
     }
 
     public function show(Transaction $transaction)
@@ -122,13 +97,8 @@ class TransactionController extends Controller
         );
     }
 
-    public function update(Request $request, Transaction $transaction)
+    public function update(Request $request, Transaction $transaction, DailyTransactionRevenue $revenue)
     {
-        $oldTotal = (float) $transaction->total_amount;
-        $oldDate = $transaction->transaction_date->toDateString();
-
-        $oldValues = $this->modelToArray($transaction, ['stakeholder_id', 'transaction_date', 'or_number', 'status', 'remarks', 'total_amount', 'recorded_by']);
-
         $data = $request->validate([
             'stakeholder_id' => 'nullable|exists:stakeholders,id',
             'transaction_date' => 'sometimes|required|date',
@@ -140,233 +110,100 @@ class TransactionController extends Controller
             'items.*.quantity' => 'nullable|integer|min:1',
         ]);
 
-        $transaction->update([
-            'stakeholder_id' => $data['stakeholder_id'] ?? $transaction->stakeholder_id,
-            'transaction_date' => $data['transaction_date'] ?? $transaction->transaction_date,
-            'or_number' => $data['or_number'] ?? $transaction->or_number,
-            'status' => $data['status'] ?? $transaction->status,
-            'remarks' => $data['remarks'] ?? $transaction->remarks,
-        ]);
+        if (isset($data['transaction_date'])) {
+            $data['transaction_date'] = CarbonImmutable::parse($data['transaction_date'])->toDateString();
+            if ($data['transaction_date'] !== $transaction->transaction_date->toDateString()) {
+                app(WeatherService::class)->fetchForDate($data['transaction_date']);
+            }
+        }
 
-        if (array_key_exists('items', $data)) {
-            $transaction->items()->delete();
+        $transaction = $revenue->write(function () use ($data, $transaction, $revenue) {
+            $transaction = $transaction->newQuery()->findOrFail($transaction->id);
+            validator($data, ['or_number' => Rule::unique('transactions')->ignore($transaction->id)])->validate();
+            $oldValues = $this->modelToArray($transaction, self::AUDIT_FIELDS);
 
-            $items = $data['items'] ?? [];
-            $total = 0;
-
-            foreach ($items as $item) {
-                $feeType = FeeType::find($item['fee_type_id']);
-                $baseRate = $feeType->base_rate ?? 0;
-                $quantity = max(1, (int) ($item['quantity'] ?? 1));
-                $unitPrice = (float) $baseRate;
-                $subtotal = $unitPrice * $quantity;
-
-                $transaction->items()->create([
-                    'fee_type_id' => $item['fee_type_id'],
-                    'quantity' => $quantity,
-                    'unit_price' => $unitPrice,
-                    'subtotal' => $subtotal,
-                ]);
-
-                $total += $subtotal;
+            $transaction->update([
+                'stakeholder_id' => $data['stakeholder_id'] ?? $transaction->stakeholder_id,
+                'transaction_date' => $data['transaction_date'] ?? $transaction->transaction_date,
+                'or_number' => $data['or_number'] ?? $transaction->or_number,
+                'status' => $data['status'] ?? $transaction->status,
+                'remarks' => $data['remarks'] ?? $transaction->remarks,
+            ]);
+            if (array_key_exists('items', $data)) {
+                $this->replaceItems($transaction, $data['items'] ?? []);
             }
 
-            $transaction->update(['total_amount' => $total]);
-        }
+            $newDate = $transaction->transaction_date->toDateString();
+            $newValues = $this->modelToArray($transaction, self::AUDIT_FIELDS);
+            if ($oldValues['status'] !== $newValues['status']
+                || $oldValues['transaction_date'] !== $newDate
+                || $oldValues['total_amount'] !== $newValues['total_amount']) {
+                $dates = [];
+                if ($oldValues['status'] === 'completed') {
+                    $dates[] = $oldValues['transaction_date'];
+                }
+                if ($transaction->status === 'completed') {
+                    $dates[] = $newDate;
+                }
+                $revenue->refresh($dates);
+            }
 
-        $newTotal = (float) $transaction->total_amount;
-        $newDate = $transaction->transaction_date->toDateString();
-        $newStatus = $data['status'] ?? $transaction->status;
+            $this->logAudit('update', 'transactions', $transaction->id, $oldValues, $newValues);
 
-        if ($oldDate !== $newDate) {
-            $this->adjustRevenueHistory($oldDate, -$oldTotal);
-            $this->adjustRevenueHistory($newDate, $newTotal);
+            return $transaction;
+        });
 
-            $weatherService = app(WeatherService::class);
-            $weatherService->fetchForDate($newDate);
-        } elseif ($oldTotal != $newTotal) {
-            $this->adjustRevenueHistory($newDate, $newTotal - $oldTotal);
-        }
-
-        if ($oldValues['status'] !== $newStatus) {
-            $this->syncRevenueOnStatusChange($transaction, $oldValues['status'], $newStatus);
-        }
-
-        $this->logAudit('update', 'transactions', $transaction->id, $oldValues, $this->modelToArray($transaction, ['stakeholder_id', 'transaction_date', 'or_number', 'status', 'remarks', 'total_amount', 'recorded_by']));
-
-        return new TransactionResource(
-            $transaction->load(['stakeholder', 'items.feeType', 'recordedBy'])
-        );
+        return $this->show($transaction);
     }
 
-    protected function syncRevenueOnStatusChange(Transaction $transaction, string $oldStatus, string $newStatus)
+    private function replaceItems(Transaction $transaction, array $items): void
     {
-        $date = $transaction->transaction_date->toDateString();
-        $amount = (float) $transaction->total_amount;
+        $historical = $transaction->items()->with('feeType')->get()
+            ->filter(fn ($item) => !$item->feeType->isRecordable());
+        $availableHistorical = $historical->countBy(fn ($item) => $item->fee_type_id.':'.$item->quantity);
+        $feeTypes = FeeType::query()->whereIn('id', array_column($items, 'fee_type_id'))->get()->keyBy('id');
+        $active = [];
 
-        if ($oldStatus === 'completed') {
-            $this->adjustRevenueHistory($date, -$amount);
-        }
+        foreach ($items as $index => $item) {
+            $fee = $feeTypes->get($item['fee_type_id']);
+            $quantity = $item['quantity'] ?? 1;
+            if (!$fee?->isRecordable()) {
+                $key = $item['fee_type_id'].':'.$quantity;
+                $remaining = $availableHistorical->get($key, 0);
+                if ($remaining === 0) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.fee_type_id" => 'A retired fee can only be kept as originally recorded.',
+                    ]);
+                }
+                $availableHistorical->put($key, $remaining - 1);
+                continue;
+            }
 
-        if ($newStatus === 'completed') {
-            $this->updateRevenueHistory($date, $amount);
-        }
-
-        $this->syncTransactionRevenue($transaction);
-        $this->regenerateFeaturesForDate($date);
-    }
-
-    protected function syncTransactionRevenue(Transaction $transaction)
-    {
-        $reportDate = $transaction->transaction_date->toDateString();
-        $completedTotal = Transaction::whereDate('transaction_date', $reportDate)
-            ->where('status', 'completed')
-            ->sum('total_amount');
-
-        $weather = $this->getWeatherForDate($reportDate);
-
-        if ($completedTotal > 0) {
-            \App\Models\TransactionRevenue::updateOrInsert(
-                ['report_date' => $reportDate],
-                [
-                    'revenue_target' => $completedTotal,
-                    'log_revenue' => log($completedTotal + 1),
-                    'temp_celsius' => $weather['temperature'] ?? null,
-                    'precipitation_mm' => $weather['rainfall'] ?? null,
-                    'wind_speed' => $weather['wind'] ?? null,
-                    'year_num' => (int) date('Y', strtotime($reportDate)),
-                    'month_num' => (int) date('n', strtotime($reportDate)),
-                    'day_num' => (int) date('j', strtotime($reportDate)),
-                    'day_of_week' => (int) date('N', strtotime($reportDate)),
-                    'quarter_num' => (int) ceil(date('n', strtotime($reportDate)) / 3),
-                    'is_weekend' => in_array((int) date('N', strtotime($reportDate)), [6, 7]),
-                    'is_month_start' => date('j', strtotime($reportDate)) === 1,
-                    'is_month_end' => date('j', strtotime($reportDate)) === date('t', strtotime($reportDate)),
-                ]
-            );
-        }
-    }
-
-    protected function getWeatherForDate(string $date): array
-    {
-        $weather = \App\Models\WeatherData::where('weather_date', $date)->first();
-        if ($weather) {
-            return [
-                'temperature' => $weather->temperature,
-                'rainfall' => $weather->rainfall_mm,
-                'wind' => $weather->wind_speed,
+            $active[] = [
+                'fee_type_id' => $fee->id,
+                'quantity' => $quantity,
+                'unit_price' => $fee->base_rate ?? 0,
+                'subtotal' => (float) $fee->base_rate * $quantity,
             ];
         }
 
-        try {
-            $response = \Illuminate\Support\Facades\Http::timeout(30)->get(
-                'https://archive-api.open-meteo.com/v1/archive',
-                [
-                    'latitude' => 13.5049,
-                    'longitude' => 123.0434,
-                    'start_date' => $date,
-                    'end_date' => $date,
-                    'daily' => 'temperature_2m_mean,precipitation_sum,wind_speed_10m_max',
-                    'temperature_unit' => 'celsius',
-                    'wind_speed_unit' => 'kmh',
-                    'precipitation_unit' => 'mm',
-                    'timezone' => 'Asia/Manila',
-                ]
-            );
-
-            if ($response->successful()) {
-                $daily = $response->json('daily');
-                if (!empty($daily['time'][0])) {
-                    return [
-                        'temperature' => isset($daily['temperature_2m_mean'][0]) ? round((float) $daily['temperature_2m_mean'][0], 2) : null,
-                        'rainfall' => isset($daily['precipitation_sum'][0]) ? round((float) $daily['precipitation_sum'][0], 2) : null,
-                        'wind' => isset($daily['wind_speed_10m_max'][0]) ? round((float) $daily['wind_speed_10m_max'][0], 2) : null,
-                    ];
-                }
-            }
-        } catch (\Exception $e) {
-            \Illuminate\Support\Facades\Log::error('Open-Meteo fetch failed', [
-                'date' => $date,
-                'message' => $e->getMessage(),
-            ]);
-        }
-
-        return [];
+        $transaction->items()->whereNotIn('id', $historical->modelKeys())->delete();
+        $transaction->items()->createMany($active);
+        $total = $historical->sum('subtotal') + array_sum(array_column($active, 'subtotal'));
+        $transaction->update(['total_amount' => $total]);
     }
 
-    protected function regenerateFeaturesForDate(string $reportDate)
+    public function destroy(Transaction $transaction, DailyTransactionRevenue $revenue)
     {
-        $startDate = \Carbon\Carbon::parse($reportDate)->subDays(365)->toDateString();
-        $endDate = \Carbon\Carbon::parse($reportDate)->addDays(30)->toDateString();
+        $revenue->write(function () use ($transaction, $revenue) {
+            $transaction = $transaction->newQuery()->findOrFail($transaction->id);
+            $this->logAudit('delete', 'transactions', $transaction->id, $this->modelToArray($transaction, self::AUDIT_FIELDS), null);
+            $transaction->delete();
 
-        $dates = \App\Models\TransactionRevenue::whereBetween('report_date', [$startDate, $endDate])
-            ->orderBy('report_date')
-            ->get(['report_date']);
-
-        $revenues = $dates->mapWithKeys(fn ($d) => [
-            $d->report_date->toDateString() => \App\Models\TransactionRevenue::where('report_date', $d->report_date)->value('revenue_target') ?? 0,
-        ]);
-
-        $dates->each(function ($d) use ($revenues) {
-            $date = $d->report_date->toDateString();
-            $lag1 = $revenues[$date] ?? null;
-            $lag7 = $revenues[\Carbon\Carbon::parse($date)->subDays(7)->toDateString()] ?? null;
-            $lag365 = $revenues[\Carbon\Carbon::parse($date)->subDays(365)->toDateString()] ?? null;
-            $roll7 = null;
-            $roll30 = null;
-
-            $keys = array_keys($revenues->toArray());
-            $idx = array_search($date, $keys);
-            if ($idx !== false) {
-                $slice7 = array_slice($revenues->toArray(), max(0, $idx - 6), 7, true);
-                $slice30 = array_slice($revenues->toArray(), max(0, $idx - 29), 30, true);
-                $roll7 = count($slice7) > 0 ? array_sum($slice7) / count($slice7) : null;
-                $roll30 = count($slice30) > 0 ? array_sum($slice30) / count($slice30) : null;
+            if ($transaction->status === 'completed') {
+                $revenue->refresh([$transaction->transaction_date->toDateString()]);
             }
-
-            \App\Models\TransactionRevenueFeature::updateOrInsert(
-                ['report_date' => $date],
-                [
-                    'revenue_lag_1d' => $lag1,
-                    'revenue_lag_7d' => $lag7,
-                    'revenue_lag_365d' => $lag365,
-                    'revenue_rolling_7d_mean' => $roll7,
-                    'revenue_rolling_30d_mean' => $roll30,
-                ]
-            );
         });
-    }
-
-    protected function adjustRevenueHistory($date, $amountDelta)
-    {
-        $revenueDate = is_string($date) ? $date : $date->toDateString();
-
-        $existing = RevenueHistory::where('revenue_date', $revenueDate)->first();
-
-        if ($existing) {
-            $existing->update([
-                'total_revenue' => max(0, $existing->total_revenue + $amountDelta),
-                'transaction_count' => max(0, $existing->transaction_count + ($amountDelta > 0 ? 1 : -1)),
-            ]);
-        } elseif ($amountDelta > 0) {
-            RevenueHistory::create([
-                'revenue_date' => $revenueDate,
-                'total_revenue' => $amountDelta,
-                'transaction_count' => 1,
-            ]);
-        }
-    }
-
-    public function destroy(Transaction $transaction)
-    {
-        $date = $transaction->transaction_date->toDateString();
-        $amount = $transaction->total_amount;
-
-        $this->logAudit('delete', 'transactions', $transaction->id, $this->modelToArray($transaction, ['stakeholder_id', 'transaction_date', 'or_number', 'status', 'remarks', 'total_amount', 'recorded_by']), null);
-
-        $transaction->delete();
-
-        $this->adjustRevenueHistory($date, -$amount);
 
         return response()->noContent();
     }

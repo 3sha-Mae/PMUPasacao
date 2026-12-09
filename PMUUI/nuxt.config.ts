@@ -10,13 +10,21 @@ export default defineNuxtConfig({
   },
 
   ssr: false,
+  app: {
+    head: {
+      title: 'PMU Pasacao',
+      htmlAttrs: { lang: 'en-PH' },
+    },
+  },
   css: ["~/assets/css/main.css"],
   icon: {
     clientBundle: {
       scan: {
         globInclude: [
           'app/components/layouts/AppSidebar.vue',
+          'app/components/auth/*.vue',
           'app/layouts/dashboard.vue',
+          'app/pages/inventory/inventory-list/index.vue',
         ],
       },
     },

@@ -4,50 +4,79 @@ namespace App\Console\Commands;
 
 use App\Models\RevenueHistory;
 use App\Models\Transaction;
+use App\Services\DailyTransactionRevenue;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
 
 class SyncRevenueHistories extends Command
 {
-    protected $signature = 'revenue:sync {--date= : Recalculate only for this date (Y-m-d)} {--all : Recalculate all dates}';
+    protected $signature = 'revenue:sync
+        {--date= : Reconcile one date with transaction records (Y-m-d)}
+        {--all : Reconcile every date with transaction records}
+        {--dry-run : Count differences without changing stored figures}';
 
-    protected $description = 'Reconcile revenue_histories against actual transaction totals';
+    protected $description = 'Compare or reconcile revenue history against completed transactions';
 
-    public function handle(): int
+    public function handle(DailyTransactionRevenue $revenue): int
     {
-        $specificDate = $this->option('date');
-        $all = $this->option('all');
+        $date = $this->option('date');
+        if (($date !== null) === $this->option('all')
+            || ($date !== null && ! validator(['date' => $date], ['date' => 'date_format:Y-m-d'])->passes())) {
+            $this->error('Specify one valid --date (Y-m-d) or --all.');
 
-        $query = Transaction::query();
-
-        if ($specificDate) {
-            $query->whereDate('transaction_date', $specificDate);
-        } elseif (! $all) {
-            $this->error('Please specify --date or --all.');
-
-            return 1;
+            return self::FAILURE;
         }
 
-        $transactions = $query
-            ->select(DB::raw('DATE(transaction_date) as tx_date'), DB::raw('SUM(total_amount) as total'), DB::raw('COUNT(*) as count'))
-            ->groupBy('tx_date')
-            ->get();
+        if ($this->option('dry-run')) {
+            $this->compare($date);
 
-        $bar = $this->output->createProgressBar($transactions->count());
-        $bar->start();
-
-        foreach ($transactions as $group) {
-            RevenueHistory::updateOrCreate(
-                ['revenue_date' => $group->tx_date],
-                ['total_revenue' => $group->total, 'transaction_count' => $group->count]
-            );
-            $bar->advance();
+            return self::SUCCESS;
         }
 
-        $bar->finish();
-        $this->newLine();
-        $this->info("Synced {$transactions->count()} revenue_history record(s).");
+        $revenue->write(function () use ($date, $revenue) {
+            $dates = $this->compare($date);
+            $revenue->refresh($dates);
+            $this->info('Reconciled '.count($dates).' transaction date(s).');
+        });
 
-        return 0;
+        return self::SUCCESS;
+    }
+
+    private function compare(?string $date): array
+    {
+        $transactions = Transaction::query()->toBase()
+            ->when($date, fn ($query) => $query->whereDate('transaction_date', $date))
+            ->selectRaw(
+                'DATE(transaction_date) as transaction_day, SUM(CASE WHEN status = ? THEN total_amount ELSE 0 END) as total,
+                 SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as completed_count',
+                ['completed', 'completed']
+            )
+            ->groupByRaw('DATE(transaction_date)')->get()->keyBy('transaction_day');
+
+        $histories = RevenueHistory::query()->toBase()
+            ->when($date, fn ($query) => $query->whereDate('revenue_date', $date))
+            ->selectRaw('DATE(revenue_date) as revenue_day, SUM(total_revenue) as total, SUM(transaction_count) as transaction_count, COUNT(*) as copies')
+            ->groupByRaw('DATE(revenue_date)')->get()->keyBy('revenue_day');
+
+        $missing = 0;
+        $different = 0;
+        foreach ($transactions as $day => $actual) {
+            $stored = $histories->get($day);
+            if ($stored === null) {
+                $missing++;
+            } elseif ((int) $stored->copies !== 1
+                || (int) $stored->transaction_count !== (int) $actual->completed_count
+                || round((float) $stored->total, 2) !== round((float) $actual->total, 2)) {
+                $different++;
+            }
+        }
+
+        $this->table(['Result', 'Dates'], [
+            ['Transaction records', $transactions->count()],
+            ['Stored history differs', $different],
+            ['Stored history missing', $missing],
+            ['History without transaction records (preserved)', $histories->keys()->diff($transactions->keys())->count()],
+        ]);
+
+        return $transactions->keys()->all();
     }
 }

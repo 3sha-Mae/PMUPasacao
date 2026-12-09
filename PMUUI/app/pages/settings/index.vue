@@ -84,7 +84,7 @@ function goToForgotPassword() {
   <div class="pmu-page max-w-2xl">
     <div>
       <h1 class="text-2xl font-bold">Settings</h1>
-      <p class="text-slate-500">Manage port profile and fee configuration.</p>
+      <p class="text-muted">Manage port profile and fee configuration.</p>
     </div>
 
     <div v-if="loading" class="flex items-center justify-center py-12">
@@ -122,7 +122,7 @@ function goToForgotPassword() {
             Change Password
           </UButton>
           <template #hint>
-            <p class="text-xs text-slate-500">
+            <p class="text-xs text-muted">
               Update your account password (requires current password).
             </p>
           </template>
@@ -132,7 +132,7 @@ function goToForgotPassword() {
             Request Reset Link
           </UButton>
           <template #hint>
-            <p class="text-xs text-slate-500">Receive a password reset link via email.</p>
+            <p class="text-xs text-muted">Receive a password reset link via email.</p>
           </template>
         </UFormField> -->
       </UCard>
@@ -144,7 +144,7 @@ function goToForgotPassword() {
       </template>
       <template #body>
         <div class="space-y-4">
-          <p class="text-sm text-slate-600">
+          <p class="text-sm text-toned">
             Please enter your current password to save the changes.
           </p>
           <UFormField label="Password" name="password">

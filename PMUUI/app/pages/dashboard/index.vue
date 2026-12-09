@@ -24,17 +24,8 @@ const statsUnavailable = ref(false);
 let refreshingStats = false;
 let statsTimer: number | undefined;
 const manila = { timeZone: "Asia/Manila" };
-const formatMonth = new Intl.DateTimeFormat("en-PH", { ...manila, month: "long", year: "numeric" });
-const formatYear = new Intl.DateTimeFormat("en-PH", { ...manila, year: "numeric" });
 const formatUpdated = new Intl.DateTimeFormat("en-PH", { ...manila, dateStyle: "medium", timeStyle: "short" });
 const revenueDate = computed(() => stats.value.revenue_as_of ? new Date(stats.value.revenue_as_of) : null);
-const monthRevenueLabel = computed(() =>
-  revenueDate.value ? `This Month’s Revenue (${formatMonth.format(revenueDate.value)})` : "This Month’s Revenue",
-);
-const yearRevenueLabel = computed(() =>
-  revenueDate.value ? `This Year’s Revenue (${formatYear.format(revenueDate.value)})` : "This Year’s Revenue",
-);
-
 const {
   daily: weatherDaily,
   loading: weatherLoading,
@@ -197,13 +188,13 @@ const isToday = (date: string) => {
         />
         <DashboardStatCard
           icon="i-lucide-philippine-peso"
-          :label="monthRevenueLabel"
+          label="This Month’s Revenue"
           :value="revenueDate ? currency(stats.monthly_revenue) : 'Unavailable'"
           color="text-success"
         />
         <DashboardStatCard
           icon="i-lucide-philippine-peso"
-          :label="yearRevenueLabel"
+          label="This Year’s Revenue"
           :value="revenueDate ? currency(stats.yearly_revenue) : 'Unavailable'"
           color="text-info"
         />
@@ -230,7 +221,7 @@ const isToday = (date: string) => {
               <!-- Title -->
               <div class="flex items-center gap-2">
                 <span class="font-semibold">Revenue Forecast</span>
-                <span class="text-xs text-gray-500">
+                <span class="text-xs text-muted">
                   ({{ currentMonthName }})
                 </span>
               </div>
@@ -307,8 +298,8 @@ const isToday = (date: string) => {
                   style="height: 40px"
                 />
                 <div class="flex-col items-center text-center space-y-1 mt-1">
-                  <span class="text-xs text-gray-500 mb-0">—</span>
-                  <span class="text-xs text-gray-500 mb-0">—</span>
+                  <span class="text-xs text-muted mb-0">—</span>
+                  <span class="text-xs text-muted mb-0">—</span>
                 </div>
               </div>
             </div>
@@ -332,14 +323,14 @@ const isToday = (date: string) => {
                   :title="`${new Date(item.forecast_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit' })}\nForecasted Revenue: ₱${Number(item.predicted_revenue).toLocaleString()}`"
                 />
                 <div class="flex-col items-center text-center space-y-1 mt-1">
-                  <span class="text-xs text-gray-500 mb-0"
+                  <span class="text-xs text-muted mb-0"
                     >{{
                       new Date(item.forecast_date).toLocaleDateString("en-US", {
                         month: "short",
                       })
                     }}&nbsp;</span
                   >
-                  <span class="text-xs text-gray-500 mb-0">{{
+                  <span class="text-xs text-muted mb-0">{{
                     new Date(item.forecast_date).toLocaleDateString("en-US", {
                       day: "numeric",
                     })
@@ -359,7 +350,7 @@ const isToday = (date: string) => {
               class="h-8 bg-gray-200 rounded animate-pulse"
             />
           </div>
-          <div v-else-if="weatherError" class="text-sm text-red-500">
+          <div v-else-if="weatherError" class="text-sm text-red-500 dark:text-error">
             {{ weatherError }}
           </div>
           <div v-else-if="weatherDaily.length" class="space-y-2">
@@ -371,7 +362,7 @@ const isToday = (date: string) => {
                 isToday(d.date) ? 'font-bold' : '',
               ]"
             >
-              <span class="text-xs text-slate-500">{{
+              <span class="text-xs text-muted">{{
                 new Date(d.date).toLocaleDateString("en-US", {
                   weekday: "short",
                   month: "short",
@@ -381,7 +372,7 @@ const isToday = (date: string) => {
               <span class="text-xs font-medium">{{
                 d.tempMax !== null ? `🌡 ${d.tempMax}°C` : "—"
               }}</span>
-              <span class="text-xs text-slate-400">{{
+              <span class="text-xs text-muted">{{
                 d.precipitation !== null && d.precipitation > 0
                   ? `🌧
               ${d.precipitation}mm`
@@ -391,7 +382,7 @@ const isToday = (date: string) => {
               }}</span>
             </div>
           </div>
-          <p v-else class="text-sm text-gray-400">No forecast available.</p>
+          <p v-else class="text-sm text-muted">No forecast available.</p>
         </UCard>
       </div>
 

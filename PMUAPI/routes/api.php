@@ -112,6 +112,7 @@ Route::prefix('v1')->group(function () {
         */
 
         Route::get('stakeholders', [StakeholderController::class, 'index'])->middleware('can:view stakeholders');
+        Route::get('stakeholders/export/pdf', [StakeholderController::class, 'exportPdf'])->middleware('can:view stakeholders');
         Route::post('stakeholders', [StakeholderController::class, 'store'])->middleware('can:create stakeholders');
         Route::get('stakeholders/{stakeholder}', [StakeholderController::class, 'show'])->middleware('can:view stakeholders');
         Route::put('stakeholders/{stakeholder}', [StakeholderController::class, 'update'])->middleware('can:edit stakeholders');
@@ -191,7 +192,7 @@ Route::prefix('v1')->group(function () {
             Route::delete('items/{item}', [InventoryItemController::class, 'destroy'])->middleware('can:delete inventory');
 
             Route::get('items/{item}/price', [InventoryItemController::class, 'getPrice'])->middleware('can:view inventory');
-            Route::post('items/{item}/price', [InventoryItemController::class, 'updatePrice'])->middleware('can:edit inventory');
+            Route::post('items/{item}/price', [InventoryItemController::class, 'updatePrice'])->middleware('can:view inventory');
 
             Route::get('items/{item}/logs', [InventoryItemController::class, 'logs'])->middleware('can:view inventory');
             Route::post('items/{item}/add-stock', [InventoryItemController::class, 'addStock'])->middleware('can:edit inventory');
@@ -207,7 +208,8 @@ Route::prefix('v1')->group(function () {
             Route::prefix('planning')->middleware('can:view inventory planning')->group(function () {
 
                 Route::get('/', [InventoryPlanningController::class, 'index']);
-                Route::get('/revenue', [InventoryPlanningController::class, 'revenueComparison']);
+                Route::get('/revenue', [ForecastController::class, 'planningRevenueComparison']);
+                Route::get('/service-recommendations', [DashboardController::class, 'recommendServiceActions']);
                 Route::get('/allocations', [InventoryPlanningController::class, 'allocations']);
                 Route::put('/allocations', [InventoryPlanningController::class, 'saveAllocations'])
                     ->middleware('can:edit inventory');
@@ -261,6 +263,8 @@ Route::prefix('v1')->group(function () {
             Route::get('/', [ForecastController::class, 'index']);
             Route::get('/table', [ForecastController::class, 'table']);
             Route::get('/chart', [ForecastController::class, 'chart']);
+            Route::get('/revenue-comparison', [ForecastController::class, 'revenueComparison'])
+                ->middleware('can:view reports');
             Route::get('/{forecast}', [ForecastController::class, 'show'])->where('forecast', '[0-9]+');
             Route::put('/{forecast}', [ForecastController::class, 'update'])->where('forecast', '[0-9]+');
             Route::delete('/{forecast}', [ForecastController::class, 'destroy'])->where('forecast', '[0-9]+');
@@ -297,6 +301,8 @@ Route::prefix('v1')->group(function () {
                 '/revenue-breakdown',
                 [DashboardController::class, 'revenueBreakdown']
             );
+            Route::get('/revenue-recommendations', [DashboardController::class, 'recommendServiceActions'])
+                ->middleware('can:view reports');
             Route::get('/revenue-comparison', [DashboardController::class, 'compareRevenue'])
                 ->middleware('can:view reports');
 

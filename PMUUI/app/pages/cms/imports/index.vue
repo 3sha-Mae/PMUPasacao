@@ -131,11 +131,11 @@ function viewDetails(row: any) {
 
     <div class="flex items-center justify-between mt-4">
       <div class="flex items-center gap-2">
-        <span class="text-sm text-slate-500">Rows per page:</span>
+        <span class="text-sm text-muted">Rows per page:</span>
         <USelect v-model="pageSize" :items="[5, 10, 20, 30, 50]" class="w-20" />
       </div>
       <div class="flex items-center gap-2">
-        <span class="text-sm text-slate-500">Go to page:</span>
+        <span class="text-sm text-muted">Go to page:</span>
         <UInput v-model="goToPageInput" type="number" :min="1" :max="totalPages" class="w-16" @keyup.enter="handleGoToPage" />
         <UButton size="sm" @click="handleGoToPage">Go</UButton>
       </div>
@@ -147,37 +147,37 @@ function viewDetails(row: any) {
         <template #body v-if="selectedImport" class="space-y-4">
           <div class="grid grid-cols-2 gap-4">
             <div>
-              <span class="text-sm text-slate-500">File</span>
+              <span class="text-sm text-muted">File</span>
               <p class="font-mono text-sm">{{ selectedImport.filename }}</p>
             </div>
             <div>
-              <span class="text-sm text-slate-500">Entity Type</span>
+              <span class="text-sm text-muted">Entity Type</span>
               <p class="capitalize">{{ selectedImport.entity_type?.replace('_', ' ') }}</p>
             </div>
             <div>
-              <span class="text-sm text-slate-500">Status</span>
+              <span class="text-sm text-muted">Status</span>
               <p class="capitalize">{{ selectedImport.status }}</p>
             </div>
             <div>
-              <span class="text-sm text-slate-500">Imported At</span>
+              <span class="text-sm text-muted">Imported At</span>
               <p class="text-sm">{{ new Date(selectedImport.created_at).toLocaleString("en-US") }}</p>
             </div>
             <div>
-              <span class="text-sm text-slate-500">Total Rows</span>
+              <span class="text-sm text-muted">Total Rows</span>
               <p class="text-right font-mono">{{ selectedImport.total_rows }}</p>
             </div>
             <div>
-              <span class="text-sm text-slate-500">Imported</span>
-              <p class="text-right font-mono text-green-600">{{ selectedImport.imported_rows }}</p>
+              <span class="text-sm text-muted">Imported</span>
+              <p class="text-right font-mono text-green-600 dark:text-success">{{ selectedImport.imported_rows }}</p>
             </div>
             <div>
-              <span class="text-sm text-slate-500">Skipped</span>
-              <p class="text-right font-mono text-orange-600">{{ selectedImport.skipped_rows }}</p>
+              <span class="text-sm text-muted">Skipped</span>
+              <p class="text-right font-mono text-orange-600 dark:text-warning">{{ selectedImport.skipped_rows }}</p>
             </div>
           </div>
 
           <div v-if="selectedImport.errors && selectedImport.errors.length" class="space-y-2">
-            <span class="text-sm text-slate-500">Errors</span>
+            <span class="text-sm text-muted">Errors</span>
             <div class="bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-lg p-4 max-h-64 overflow-y-auto">
               <ul class="space-y-1 text-sm text-red-800 dark:text-red-200">
                 <li v-for="(error, index) in selectedImport.errors" :key="index" class="font-mono">

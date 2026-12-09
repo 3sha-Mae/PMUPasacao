@@ -52,7 +52,7 @@ onMounted(async () => {
     <div class="flex items-center justify-between">
       <div>
         <h1 class="text-2xl font-bold">{{ transaction.type }}</h1>
-        <p class="text-slate-500">Transaction #{{ transaction.id }}</p>
+        <p class="text-muted">Transaction #{{ transaction.id }}</p>
       </div>
       <UButton :to="`/transactions/edit/${transaction.id}`" icon="i-lucide-pencil" > Edit </UButton>
     </div>
@@ -61,31 +61,31 @@ onMounted(async () => {
       <template #header> Details </template>
       <dl class="divide-y divide-slate-100">
         <div class="flex justify-between py-2">
-          <dt class="text-slate-500">Type(s)</dt>
+          <dt class="text-muted">Type(s)</dt>
           <dd class="font-medium">{{ transaction.type }}</dd>
         </div>
         <div class="flex justify-between py-2">
-          <dt class="text-slate-500">Stakeholder</dt>
+          <dt class="text-muted">Stakeholder</dt>
           <dd class="font-medium">{{ transaction.stakeholder }}</dd>
         </div>
         <div class="flex justify-between py-2">
-          <dt class="text-slate-500">Amount</dt>
+          <dt class="text-muted">Amount</dt>
           <dd class="font-semibold text-success">{{ currency(transaction.amount) }}</dd>
         </div>
         <div class="flex justify-between py-2">
-          <dt class="text-slate-500">Date</dt>
+          <dt class="text-muted">Date</dt>
           <dd class="font-medium">{{ transaction.date }}</dd>
         </div>
         <div class="flex justify-between py-2">
-          <dt class="text-slate-500">Status</dt>
+          <dt class="text-muted">Status</dt>
           <dd class="font-medium">{{ transaction.status }}</dd>
         </div>
         <div class="flex flex-wrap justify-between gap-2 py-2">
-          <dt class="text-slate-500">Official receipt</dt>
+          <dt class="text-muted">Official receipt</dt>
           <dd class="font-medium">{{ receiptFeedback(transaction.or_number) }}</dd>
         </div>
         <div v-if="transaction.items && transaction.items.length > 1" class="flex justify-between py-2">
-          <dt class="text-slate-500">Items</dt>
+          <dt class="text-muted">Items</dt>
           <dd class="font-medium text-right">
             <div v-for="(item, index) in transaction.items" :key="index" class="text-sm">
               {{ item.fee_type?.fee_name }} × {{ item.quantity }} @ {{ currency(item.unit_price) }} = {{ currency(item.subtotal) }}

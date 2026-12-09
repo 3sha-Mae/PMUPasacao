@@ -25,8 +25,10 @@ class AppServiceProvider extends ServiceProvider
         ResetPassword::createUrlUsing(function ($user, $token) {
             $frontend = rtrim(config('app.frontend_url'), '/');
 
-            return $frontend.'/reset-password?token='.$token
-                .'&email='.urlencode($user->getEmailForPasswordReset());
+            return $frontend.'/reset-password?'.http_build_query([
+                'token' => $token,
+                'email' => $user->getEmailForPasswordReset(),
+            ], '', '&', PHP_QUERY_RFC3986);
         });
     }
 }

@@ -105,7 +105,7 @@ async function downloadReport(endpoint: string, type: string, dateMonthYear: str
       <UCard>
         <template #header>
           <div class="flex items-center gap-4">
-            <UIcon name="i-lucide-calendar-1" class="size-6 text-[#2E4C6C]" />
+            <UIcon name="i-lucide-calendar-1" class="size-6 text-primary" />
             <h2 class="font-semibold">Daily Report</h2>
           </div>
         </template>
@@ -122,7 +122,7 @@ async function downloadReport(endpoint: string, type: string, dateMonthYear: str
       <UCard>
         <template #header>
           <div class="flex items-center gap-4">
-            <UIcon name="i-lucide-calendar-range" class="size-6 text-[#2E4C6C]" />
+            <UIcon name="i-lucide-calendar-range" class="size-6 text-primary" />
             <h2 class="font-semibold">Monthly Report</h2>
           </div>
         </template>
@@ -139,7 +139,7 @@ async function downloadReport(endpoint: string, type: string, dateMonthYear: str
       <UCard>
         <template #header>
           <div class="flex items-center gap-4">
-            <UIcon name="i-lucide-calendars" class="size-6 text-[#2E4C6C]" />
+            <UIcon name="i-lucide-calendars" class="size-6 text-primary" />
             <h2 class="font-semibold">Yearly Report</h2>
           </div>
         </template>

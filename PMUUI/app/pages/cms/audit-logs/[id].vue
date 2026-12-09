@@ -67,7 +67,7 @@ function diffFields(oldVals: any, newVals: any): string[] {
       <Loading size="48" color="#3b82f6" />
     </div>
 
-    <div v-else-if="!log" class="text-center text-slate-500 py-12">
+    <div v-else-if="!log" class="text-center text-muted py-12">
       Audit log not found.
     </div>
 
@@ -79,17 +79,17 @@ function diffFields(oldVals: any, newVals: any): string[] {
               {{ log.action }}
             </UBadge>
             <span class="font-semibold">{{ log.table_name }}</span>
-            <span class="text-slate-500">Record #{{ log.record_id }}</span>
+            <span class="text-muted">Record #{{ log.record_id }}</span>
           </div>
         </template>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <p class="text-sm text-slate-500">User</p>
+            <p class="text-sm text-muted">User</p>
             <p class="font-medium">{{ log.user?.name ?? 'System' }}</p>
           </div>
           <div>
-            <p class="text-sm text-slate-500">Timestamp</p>
+            <p class="text-sm text-muted">Timestamp</p>
             <p class="font-medium">{{ formatDate(log.created_at) }}</p>
           </div>
         </div>
@@ -116,7 +116,7 @@ function diffFields(oldVals: any, newVals: any): string[] {
           <template #header>
             <h2 class="font-semibold">Changed Fields</h2>
           </template>
-          <div v-if="diffFields(log.old_values, log.new_values).length === 0" class="text-slate-500">
+          <div v-if="diffFields(log.old_values, log.new_values).length === 0" class="text-muted">
             No fields changed.
           </div>
           <div v-else class="space-y-4">
@@ -124,11 +124,11 @@ function diffFields(oldVals: any, newVals: any): string[] {
               <p class="font-medium text-sm mb-1">{{ field }}</p>
               <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div class="bg-slate-50 dark:bg-slate-800 rounded p-4">
-                  <p class="text-xs text-slate-500 mb-1">Old</p>
+                  <p class="text-xs text-muted mb-1">Old</p>
                   <p class="text-sm font-mono">{{ log.old_values[field] ?? 'null' }}</p>
                 </div>
                 <div class="bg-slate-50 dark:bg-slate-800 rounded p-4">
-                  <p class="text-xs text-slate-500 mb-1">New</p>
+                  <p class="text-xs text-muted mb-1">New</p>
                   <p class="text-sm font-mono">{{ log.new_values[field] ?? 'null' }}</p>
                 </div>
               </div>

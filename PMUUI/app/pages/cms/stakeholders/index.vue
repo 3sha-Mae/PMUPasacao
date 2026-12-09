@@ -175,7 +175,7 @@ function exportToExcel() {
 
     <div class="flex items-center justify-between mt-4 flex-wrap gap-4">
       <div class="flex items-center gap-2">
-        <span class="text-sm text-slate-500">Rows per page:</span>
+        <span class="text-sm text-muted">Rows per page:</span>
         <USelect
           v-model="pageSize"
           :items="[5, 10, 20, 30, 50]"
@@ -183,7 +183,7 @@ function exportToExcel() {
         />
       </div>
       <div class="flex items-center gap-2">
-        <span class="text-sm text-slate-500">Go to page:</span>
+        <span class="text-sm text-muted">Go to page:</span>
         <UInput
           v-model="goToPageInput"
           type="number"

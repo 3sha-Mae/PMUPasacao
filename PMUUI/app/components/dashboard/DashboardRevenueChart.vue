@@ -23,10 +23,10 @@ const maxRevenue = computed(() => Math.max(...trend.value.map((t) => Number(t.to
 </script>
 
 <template>
-  <div v-if="error" class="text-sm text-red-500 p-4">
+  <div v-if="error" class="text-sm text-red-500 dark:text-error p-4">
     Failed to load data: {{ error }}
   </div>
-  <div v-else-if="loading" class="text-sm text-gray-400 p-4">
+  <div v-else-if="loading" class="text-sm text-muted p-4">
     Loading data...
   </div>
   <div v-else-if="trend.length > 0 && forecasts.length === 0" class="space-y-4">
@@ -39,7 +39,7 @@ const maxRevenue = computed(() => Math.max(...trend.value.map((t) => Number(t.to
         :title="`${item.revenue_date}: ₱${(Number(item.total_revenue) || 0).toLocaleString()}`"
       />
     </div>
-    <div class="flex justify-between text-xs text-gray-500">
+    <div class="flex justify-between text-xs text-muted">
       <span>Historical Trend: {{ trend.length }} data points</span>
       <span>Forecasts: {{ forecasts.length }} models</span>
     </div>
@@ -54,10 +54,10 @@ const maxRevenue = computed(() => Math.max(...trend.value.map((t) => Number(t.to
         :title="`${item.revenue_date}: ₱${(Number(item.total_revenue) || 0).toLocaleString()}`"
       />
     </div>
-    <div class="flex justify-between text-xs text-gray-500">
+    <div class="flex justify-between text-xs text-muted">
       <span>Historical Trend: {{ trend.length }} data points</span>
       <span>Forecasts: {{ forecasts.length }} models</span>
     </div>
   </div>
-  <p v-else class="text-sm text-gray-400 p-4">No revenue data available.</p>
+  <p v-else class="text-sm text-muted p-4">No revenue data available.</p>
 </template>

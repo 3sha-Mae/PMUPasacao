@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { apiFetch } from "~/composables/useApiFetch";
 import type { TableColumn } from "@nuxt/ui";
 import { getPaginationRowModel } from "@tanstack/vue-table";
 import { useForecast } from "~/composables/useForecast";
@@ -60,13 +61,69 @@ const monthNames = Array.from({ length: 12 }, (_, index) =>
   monthFormatter.format(new Date(Date.UTC(2000, index, 1))),
 );
 
+type RevenueComparison = {
+  actual_years: number[];
+  status: "future" | "past" | "current";
+  period_start: string;
+  period_end: string;
+  actual_through: string | null;
+  actual_revenue: number | null;
+  actual_imported_days: number;
+  monthly_error_percent: number | null;
+  projected_revenue: number | null;
+  forecast_days: number;
+  retrospective_days: number;
+  workbook_days: number;
+  insufficient_history: boolean;
+  period_days: number;
+  forecast_from: string | null;
+  forecast_through: string | null;
+  revenue_gap: number | null;
+};
+
+const revenueComparison = ref<RevenueComparison | null>(null);
+const monthlyForecastError = computed(() => {
+  const comparison = revenueComparison.value;
+  if (comparison?.monthly_error_percent != null) return `${comparison.monthly_error_percent}%`;
+  return comparison?.status === "past" ? "Unavailable" : "Pending";
+});
+const revenueLoading = ref(true);
+const revenueError = ref(false);
+let revenueRequest = 0;
+const dateFormatter = new Intl.DateTimeFormat("en-PH", {
+  timeZone: "UTC", month: "short", day: "numeric", year: "numeric",
+});
+
+function dateRange(start: string, end: string | null) {
+  const first = new Date(start + "T00:00:00Z");
+  return end ? dateFormatter.formatRange(first, new Date(end + "T00:00:00Z")) : dateFormatter.format(first);
+}
+
+async function loadRevenueComparison() {
+  const request = ++revenueRequest;
+  revenueLoading.value = true;
+  revenueError.value = false;
+  const params = new URLSearchParams({ year: String(selectedYear.value) });
+  if (selectedMonth.value !== "all") params.set("month", String(selectedMonth.value + 1));
+  try {
+    const result = await apiFetch(`/v1/forecasts/revenue-comparison?${params}`, { parseJson: true, throwOnError: true });
+    if (request === revenueRequest) revenueComparison.value = result as RevenueComparison;
+  } catch {
+    if (request === revenueRequest) revenueError.value = true;
+  } finally {
+    if (request === revenueRequest) revenueLoading.value = false;
+  }
+}
+
 const availableYears = computed(() =>
   [...new Set([
     currentYear,
     currentYear + 1,
+    2026, 2027, 2028,
+    ...(revenueComparison.value?.actual_years ?? []),
     ...forecasts.value.map((forecast) => Number(forecast.forecast_date?.slice(0, 4)))
       .filter((year) => Number.isInteger(year) && year >= 1900 && year <= 9999),
-  ])].sort((a, b) => a - b),
+  ])].filter((year) => year !== 1970).sort((a, b) => a - b),
 );
 
 const yearForecasts = computed(() =>
@@ -81,31 +138,34 @@ const selectedForecasts = computed(() =>
 const monthlyForecasts = computed(() =>
   summarizeMonthlyForecasts(selectedYear.value, yearForecasts.value),
 );
-const selectedMonthlyForecast = computed(() =>
-  selectedMonth.value === "all" ? null : monthlyForecasts.value[selectedMonth.value] ?? null,
-);
+function forecastSourceLabel(retrospective: number, total: number, workbook: number) {
+  if (workbook && workbook === total) return "SARIMA workbook";
+  if (workbook) return "Includes " + workbook + " workbook days";
+  if (!retrospective) return "Saved forecast";
+  if (retrospective === total) return "Retrospective SARIMA estimate";
+  return "Includes " + retrospective + " retrospective days";
+}
 const monthsWithData = computed(() => monthlyForecasts.value.filter((month) => month.count > 0));
-const projectedRevenue = computed(() => {
-  if (selectedMonth.value !== "all") {
-    return selectedMonthlyForecast.value?.totalRevenue ?? null;
-  }
-  if (!monthsWithData.value.length) return null;
-  return monthsWithData.value.reduce((total, month) => total + (month.totalRevenue ?? 0), 0);
-});
 const monthlyColumns: TableColumn<(typeof monthsWithData.value)[number]>[] = [
   { header: "Month", accessorKey: "month", cell: ({ row }) => monthNames[row.original.month] },
   {
-    header: "Total Revenue",
+    header: "Projected Revenue",
     accessorKey: "totalRevenue",
     meta: { class: { th: "text-right", td: "text-right tabular-nums" } },
     cell: ({ row }) => currency(row.original.totalRevenue ?? 0),
   },
   { header: "Days with Data", accessorKey: "count" },
+  {
+    header: "Forecast type",
+    accessorKey: "retrospectiveDays",
+    cell: ({ row }) => forecastSourceLabel(row.original.retrospectiveDays, row.original.count, row.original.workbookDays),
+  },
 ];
 const { page, pageSize, pageSizeNumber, tablePagination, goToPageInput, totalPages, handleGoToPage }
   = useTablePagination(() => selectedForecasts.value.length);
 const paginationOptions = { getPaginationRowModel: getPaginationRowModel() };
 watch([selectedYear, selectedMonth], () => { page.value = 1; });
+watch([selectedYear, selectedMonth, forecasts], loadRevenueComparison, { immediate: true });
 </script>
 
 <template>
@@ -137,6 +197,77 @@ watch([selectedYear, selectedMonth], () => { page.value = 1; });
       </div>
     </div>
 
+    <section aria-label="Revenue summary" aria-live="polite">
+      <p v-if="revenueLoading" class="text-sm text-muted">Loading revenue for the selected period…</p>
+      <p v-else-if="revenueError" class="text-sm text-error">Unable to load revenue for the selected period.</p>
+      <template v-else-if="revenueComparison">
+        <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <UCard>
+            <template #header>{{ revenueComparison.status === 'current' ? 'Current Revenue' : 'Actual Revenue' }}</template>
+            <p class="text-xl font-bold text-highlighted">
+              {{ revenueComparison.status === 'future' ? 'Pending' : revenueComparison.actual_revenue === null
+                ? 'Unavailable' : currency(revenueComparison.actual_revenue) }}
+            </p>
+            <p class="text-sm text-muted">
+              {{ revenueComparison.status === 'future' ? 'This period has not started.'
+                : revenueComparison.actual_revenue === null ? 'No completed transactions recorded.'
+                : dateRange(revenueComparison.period_start, revenueComparison.actual_through) }}
+            </p>
+            <p v-if="revenueComparison.actual_imported_days" class="text-sm text-muted">
+              Collection workbook · {{ revenueComparison.actual_imported_days }} days
+            </p>
+          </UCard>
+          <UCard>
+            <template #header>Projected Revenue</template>
+            <p class="text-xl font-bold text-highlighted">
+              {{ revenueComparison.projected_revenue === null
+                ? (revenueComparison.insufficient_history ? 'Insufficient data' : 'Unavailable')
+                : currency(revenueComparison.projected_revenue) }}
+            </p>
+            <p class="text-sm text-muted">
+              {{ revenueComparison.forecast_from
+                ? dateRange(revenueComparison.forecast_from, revenueComparison.forecast_through)
+                : revenueComparison.insufficient_history
+                  ? 'Too little historical revenue to train SARIMA.'
+                  : 'No forecasts saved for this period.' }}
+              <span v-if="revenueComparison.forecast_days && revenueComparison.forecast_days < revenueComparison.period_days">
+                · Partial coverage
+              </span>
+            </p>
+            <p v-if="revenueComparison.retrospective_days || revenueComparison.workbook_days" class="text-sm text-muted">
+              {{ forecastSourceLabel(revenueComparison.retrospective_days, revenueComparison.forecast_days, revenueComparison.workbook_days) }}
+            </p>
+          </UCard>
+          <UCard>
+            <template #header>Total Periods</template>
+            <p class="text-xl font-bold text-highlighted">{{ revenueComparison.forecast_days }}</p>
+            <p class="text-sm text-muted">Of {{ revenueComparison.period_days }} forecast days</p>
+          </UCard>
+          <UCard>
+            <template #header>Revenue Gap</template>
+            <template v-if="revenueComparison.revenue_gap !== null">
+              <p class="text-xl font-bold text-highlighted">{{ currency(Math.abs(revenueComparison.revenue_gap)) }}</p>
+              <p class="text-sm text-muted">
+                {{ revenueComparison.revenue_gap < 0 ? 'Above projection'
+                  : revenueComparison.revenue_gap > 0 ? 'Below projection' : 'Projection reached' }}
+                <span v-if="revenueComparison.retrospective_days"> · Retrospective comparison</span>
+              </p>
+            </template>
+            <template v-else>
+              <p class="text-xl font-bold text-highlighted">{{ revenueComparison.status === 'future' ? 'Pending' : 'Unavailable' }}</p>
+              <p class="text-sm text-muted">
+                {{ revenueComparison.status === 'future' ? 'Available once revenue is recorded.'
+                  : 'Requires a full-period forecast and recorded revenue.' }}
+              </p>
+            </template>
+            <p v-if="selectedMonth !== 'all'" class="text-sm text-muted">
+              Monthly forecast error - {{ monthlyForecastError }}
+            </p>
+          </UCard>
+        </div>
+      </template>
+    </section>
+
     <UAlert v-if="modelError" color="error" :title="modelError" />
 
     <UModal v-model:open="showProgressModal" :dismissible="false">
@@ -150,7 +281,7 @@ watch([selectedYear, selectedMonth], () => { page.value = 1; });
         <div class="space-y-4">
           <div
             v-if="modelLoading"
-            class="flex items-center gap-2 text-sm text-slate-500"
+            class="flex items-center gap-2 text-sm text-muted"
           >
             <div
               class="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin"
@@ -166,7 +297,7 @@ watch([selectedYear, selectedMonth], () => { page.value = 1; });
               <UIcon
                 v-if="index < progressSteps.length - 1 || !modelLoading"
                 name="i-lucide-check"
-                class="w-4 h-4 text-green-500 mt-1"
+                class="w-4 h-4 text-green-500 dark:text-success mt-1"
               />
               <UIcon
                 v-else
@@ -259,24 +390,6 @@ watch([selectedYear, selectedMonth], () => { page.value = 1; });
       <Loading size="48" color="#3b82f6" />
     </div>
     <div v-else class="pmu-page">
-      <div class="grid gap-4 sm:grid-cols-2">
-        <UCard>
-          <template #header>Projected Revenue</template>
-          <p class="text-2xl font-semibold text-highlighted">
-            {{ projectedRevenue === null ? "Unavailable" : currency(projectedRevenue) }}
-          </p>
-        </UCard>
-        <UCard>
-          <template #header>{{ selectedMonth === "all" ? "Months with Data" : "Forecast Periods" }}</template>
-          <p class="text-2xl font-semibold text-highlighted">
-            {{ selectedMonth === "all" ? monthsWithData.length : selectedMonthlyForecast?.count ?? 0 }}
-          </p>
-          <p v-if="selectedMonthlyForecast" class="text-sm text-muted">
-            Of {{ selectedMonthlyForecast.daysInMonth }} days in the selected month
-          </p>
-        </UCard>
-      </div>
-
       <template v-if="selectedMonth === 'all'">
         <UTable
           class="pmu-data-table"
@@ -289,41 +402,42 @@ watch([selectedYear, selectedMonth], () => { page.value = 1; });
         <h3 class="font-semibold text-highlighted">Daily forecast details</h3>
 
         <UTable
-          class="pmu-data-table"
+          class="pmu-data-table w-full"
           :data="selectedForecasts"
           :columns="columns"
+          :ui="{ base: 'w-full min-w-96 table-fixed' }"
           :pagination="tablePagination"
           :pagination-options="paginationOptions"
           empty="No daily predictions for this month."
         >
           <template #action-cell="{ row }">
-            <UButton
-              v-if="can('view forecasts')"
-              size="xs"
-              color="info"
-              variant="ghost"
-              @click="openView(row.original)"
-              icon="i-lucide-eye"
-              aria-label="View forecast"
-              class="me-2"
-            ></UButton>
-            <UButton
-              v-if="can('edit forecasts')"
-              size="xs"
-              @click="openEdit(row.original)"
-              icon="i-lucide-edit"
-              aria-label="Edit forecast"
-              class="me-2"
-            ></UButton>
-            <UButton
-              v-if="can('delete forecasts')"
-              size="xs"
-              color="error"
-              variant="ghost"
-              @click="remove(row.original)"
-              icon="i-lucide-trash"
-              aria-label="Delete forecast"
-            ></UButton>
+            <div class="flex items-center justify-end gap-2">
+              <UButton
+                v-if="can('view forecasts')"
+                size="xs"
+                color="info"
+                variant="ghost"
+                @click="openView(row.original)"
+                icon="i-lucide-eye"
+                aria-label="View forecast"
+              />
+              <UButton
+                v-if="can('edit forecasts')"
+                size="xs"
+                @click="openEdit(row.original)"
+                icon="i-lucide-edit"
+                aria-label="Edit forecast"
+              />
+              <UButton
+                v-if="can('delete forecasts')"
+                size="xs"
+                color="error"
+                variant="ghost"
+                @click="remove(row.original)"
+                icon="i-lucide-trash"
+                aria-label="Delete forecast"
+              />
+            </div>
           </template>
         </UTable>
 

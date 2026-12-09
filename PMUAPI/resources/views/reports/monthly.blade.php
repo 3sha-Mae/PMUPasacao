@@ -2,7 +2,7 @@
 <html>
 <head>
     <meta charset="utf-8">
-    <title>Monthly Report - {{ $month }}</title>
+    <title>{{ isset($reportDate) ? "Daily Collections - ".$reportDate : "Monthly Report - ".$month }}</title>
 <style>
         @page { margin: 15mm; size: A4 portrait; }
         body { font-family: 'DejaVu Sans', sans-serif; font-size: 8px; color: #333; line-height: 1.15; }
@@ -22,8 +22,13 @@
 <body>
     <div class="header">
         <h1>PORT MANAGEMENT UNIT - PASACAO, CAMARINES SUR</h1>
-        <h1>Monthly Report</h1>
-        <p class="subtitle">MONTHLY REPORT FOR {{ \Carbon\Carbon::createFromFormat('Y-m', $month)->format('F Y') }}</p>
+        @isset($reportDate)
+            <h1>Daily Collections</h1>
+            <p class="subtitle">{{ $reportDate }} · Collection workbook</p>
+        @else
+            <h1>Monthly Report</h1>
+            <p class="subtitle">MONTHLY REPORT FOR {{ \Carbon\Carbon::createFromFormat('Y-m', $month)->format('F Y') }}</p>
+        @endisset
     </div>
 
     <table>
@@ -44,7 +49,7 @@
             @endphp
             @foreach ($periodLabels as $periodKey => $displayLabel)
                 @php
-                    $transactions = $dailyData[$periodKey] ?? collect();
+                    $fees = $dailyData[$periodKey] ?? collect();
                     $rowTotal = 0;
                 @endphp
                 <tr>
@@ -52,15 +57,7 @@
                     @foreach ($feeTypes as $fee)
                         @php
                             $feeName = $fee->fee_name;
-                            $subtotal = 0;
-                            foreach ($transactions as $tx) {
-                                if (strtolower((string) $tx->status) === 'cancelled') continue;
-                                foreach ($tx->items as $item) {
-                                    if ($item->feeType && $item->feeType->fee_name === $feeName) {
-                                        $subtotal += (float) $item->subtotal;
-                                    }
-                                }
-                            }
+                            $subtotal = (float) $fees->get($feeName, 0);
                             $colTotals[$feeName] = ($colTotals[$feeName] ?? 0) + $subtotal;
                             $rowTotal += $subtotal;
                         @endphp

@@ -12,7 +12,7 @@ definePageMeta({
   layout: "dashboard",
 });
 
-const { can } = usePermissions();
+const { can, isPortManager } = usePermissions();
 const { registerRefresh } = useRouteRefresh();
 
 const UBadge = resolveComponent("UBadge");
@@ -20,13 +20,13 @@ const UBadge = resolveComponent("UBadge");
 const statusColor = {
   available: "success" as const,
   low_stock: "warning" as const,
-  damaged: "error" as const,
-  inactive: "neutral" as const,
   out_of_stock: "error" as const,
 };
 
 const items = ref<any[]>([]);
 const priceModal = ref(false);
+const priceSaving = ref(false);
+const priceError = ref("");
 const priceForm = ref({ id: 0, item_name: "", price: 0 });
 const viewModal = ref(false);
 const viewItem = ref<any>(null);
@@ -64,11 +64,9 @@ type Inventory = {
   unit: string;
   minimum_stock: number;
   reorder_quantity: number;
-  average_daily_usage: number;
   price: number;
   status: string;
   stock_status: string;
-  days_remaining: number | null;
 };
 
 const columns: TableColumn<Inventory>[] = [
@@ -116,10 +114,6 @@ const columns: TableColumn<Inventory>[] = [
     header: "Restock Qty",
   },
   {
-    accessorKey: "average_daily_usage",
-    header: "Avg Daily Usage",
-  },
-  {
     accessorKey: "price",
     header: "Price",
     cell: ({ row }) => {
@@ -140,14 +134,6 @@ const columns: TableColumn<Inventory>[] = [
       );
     },
   },
-  {
-    accessorKey: "days_remaining",
-    header: "Days Remaining",
-    cell: ({ row }) => {
-      const value = row.getValue("days_remaining") as number | null;
-      return value !== null && value !== undefined ? value.toFixed(1) : "N/A";
-    },
-  },
   { accessorKey: "action", header: "Action" },
 ];
 
@@ -160,6 +146,7 @@ async function remove(row: any) {
 }
 
 function openPriceModal(row: any) {
+  priceError.value = "";
   priceForm.value = {
     id: row.original.id,
     item_name: row.original.item_name,
@@ -169,20 +156,25 @@ function openPriceModal(row: any) {
 }
 
 async function savePrice() {
-  await apiFetch(`/v1/inventory/items/${priceForm.value.id}/price`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ price: priceForm.value.price }),
-    parseJson: true,
-    throwOnError: true,
-  });
-  priceModal.value = false;
-  // Refresh the table data
-  const result = await apiFetch(
-    `/v1/inventory/items?page=${page.value}&per_page=${pageSizeNumber.value}`,
-    { parseJson: true },
-  );
-  data.value = result.data;
+  if (priceSaving.value) return;
+  priceSaving.value = true;
+  priceError.value = "";
+  try {
+    const result = await apiFetch(`/v1/inventory/items/${priceForm.value.id}/price`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ price: priceForm.value.price }),
+      parseJson: true,
+      throwOnError: true,
+    });
+    data.value = data.value.map((item) => item.id === result.data.id ? result.data : item);
+    priceModal.value = false;
+  } catch (error) {
+    const failure = error as { body?: { errors?: { price?: string[] }; message?: string } };
+    priceError.value = failure.body?.errors?.price?.[0] ?? failure.body?.message ?? "Unable to update the price.";
+  } finally {
+    priceSaving.value = false;
+  }
 }
 
 function openView(row: any) {
@@ -218,9 +210,10 @@ function openView(row: any) {
           ></UButton>
           <UButton
             size="xs"
-            v-if="can('view inventory')"
+            v-if="isPortManager() && can('view inventory')"
             @click.stop="openPriceModal(row)"
             icon="i-lucide-philippine-peso"
+            aria-label="Edit inventory price"
           ></UButton>
           <UButton
             v-if="can('delete inventory')"
@@ -236,11 +229,11 @@ function openView(row: any) {
 
     <div class="flex items-center justify-between mt-4">
       <div class="flex items-center gap-2">
-        <span class="text-sm text-slate-500">Rows per page:</span>
+        <span class="text-sm text-muted">Rows per page:</span>
         <USelect v-model="pageSize" :items="[5, 10, 20, 30, 50]" class="w-20" />
       </div>
       <div class="flex items-center gap-2">
-        <span class="text-sm text-slate-500">Go to page:</span>
+        <span class="text-sm text-muted">Go to page:</span>
         <UInput
           v-model="goToPageInput"
           type="number"
@@ -262,10 +255,10 @@ function openView(row: any) {
   <UModal v-model:open="priceModal" title="Update Price">
     <template #body>
       <div class="space-y-4">
-        <p class="text-sm text-slate-500">
+        <p class="text-sm text-muted">
           Item: <strong>{{ priceForm.item_name }}</strong>
         </p>
-        <UFormField label="Price">
+        <UFormField label="Price" :error="priceError || undefined">
           <UInput
             type="number"
             step="0.01"
@@ -278,7 +271,7 @@ function openView(row: any) {
     </template>
     <template #footer>
       <UButton variant="ghost" @click="priceModal = false">Cancel</UButton>
-      <UButton @click="savePrice">Save Price</UButton>
+      <UButton @click="savePrice" :loading="priceSaving">Save Price</UButton>
     </template>
   </UModal>
 
@@ -307,14 +300,6 @@ function openView(row: any) {
           <UFormField label="Restock Qty">
             <UInput type="number" :value="viewItem.reorder_quantity" disabled />
           </UFormField>
-          <UFormField label="Avg Daily Usage">
-            <UInput
-              type="number"
-              step="0.01"
-              :value="viewItem.average_daily_usage"
-              disabled
-            />
-          </UFormField>
           <UFormField label="Price">
             <UInput
               :value="
@@ -331,17 +316,6 @@ function openView(row: any) {
           <UFormField label="Stock Status">
             <UInput
               :value="viewItem.stock_status?.replace(/_/g, ' ')"
-              disabled
-            />
-          </UFormField>
-          <UFormField label="Days Remaining">
-            <UInput
-              :value="
-                viewItem.days_remaining !== null &&
-                viewItem.days_remaining !== undefined
-                  ? viewItem.days_remaining.toFixed(1)
-                  : 'N/A'
-              "
               disabled
             />
           </UFormField>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { apiFetch } from '~/composables/useApiFetch'
-import { onMounted, watch, ref } from 'vue'
+import { onMounted, reactive, watch, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useToast } from '#imports'
 import { unwrapTransaction, useTransactionFeedback, type TransactionResponse } from "~/composables/useTransactionFeedback";
@@ -15,8 +15,22 @@ const router = useRouter();
 const route = useRoute();
 const id = route.params.id;
 
-const stakeholders = ref([]);
-const feeTypes = ref([]);
+const form = reactive({
+  id: Number(id),
+  stakeholder_id: null as number | null,
+  transaction_date: "",
+  status: "",
+  remarks: "",
+  items: [] as {
+    fee_type_id: number | null;
+    historicalFeeName?: string;
+    quantity: number;
+    unit_price: number;
+  }[],
+});
+
+const stakeholders = ref<{ id: number; name: string }[]>([]);
+const feeTypes = ref<{ id: number; fee_name: string; base_rate: number | string }[]>([]);
 const saving = ref(false);
 const stakeholdersLoaded = ref(false);
 const feeTypesLoaded = ref(false);
@@ -32,13 +46,14 @@ onMounted(async () => {
 
   form.items = (t.items ?? []).map((item: any) => ({
     fee_type_id: item.fee_type_id,
+    historicalFeeName: item.fee_type?.recordable === false ? item.fee_type.fee_name : undefined,
     quantity: item.quantity,
-    unit_price: item.unit_price,
+    unit_price: Number(item.unit_price),
   }));
 
   if (t.items) {
     t.items.forEach((item: any) => {
-      if (item.fee_type && !feeTypes.value.find(f => f.id === item.fee_type.id)) {
+      if (item.fee_type && item.fee_type.recordable !== false && !feeTypes.value.find(f => f.id === item.fee_type.id)) {
         feeTypes.value.push({
           id: item.fee_type.id,
           fee_name: item.fee_type.fee_name,
@@ -51,6 +66,7 @@ onMounted(async () => {
   if (form.items.length === 0) {
     form.items.push({
       fee_type_id: null,
+      historicalFeeName: undefined as string | undefined,
       quantity: 1,
       unit_price: 0,
     });
@@ -90,6 +106,7 @@ async function loadFeeTypes() {
 function addItem() {
   form.items.push({
     fee_type_id: null,
+    historicalFeeName: undefined as string | undefined,
     quantity: 1,
     unit_price: 0,
   });
@@ -105,7 +122,7 @@ watch(() => form.items, (newItems) => {
   newItems.forEach((item) => {
     const feeType = feeTypes.value.find(f => f.id === item.fee_type_id);
     if (feeType && item.unit_price === 0) {
-      item.unit_price = feeType.base_rate;
+      item.unit_price = Number(feeType.base_rate);
     }
   });
 }, { deep: true });
@@ -149,7 +166,7 @@ async function save() {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
-      parseJson: true
+      parseJson: true, throwOnError: true
     });
 
     notifyTransactionSaved(unwrapTransaction(response as TransactionResponse), true);
@@ -179,7 +196,12 @@ async function save() {
 
       <UFormField label="Transaction Items" class="mb-4">
         <div v-for="(item, index) in form.items" :key="index" class="pmu-transaction-item">
+          <div v-if="item.historicalFeeName" class="min-w-0 w-full text-sm">
+            {{ item.historicalFeeName }}
+            <p class="text-xs text-muted">Saved fee</p>
+          </div>
           <USelect
+            v-else
             v-model="item.fee_type_id"
             :items="feeTypes.map(f => ({ label: f.fee_name, value: f.id }))"
             placeholder="Fee Type"
@@ -188,12 +210,14 @@ async function save() {
             :loading="feeTypesLoading"
           />
           <UInputNumber
+            :disabled="!!item.historicalFeeName"
             v-model="item.quantity"
             :min="1"
             placeholder="Qty"
             class="min-w-0 w-full"
           />
           <UInputNumber
+            :disabled="!!item.historicalFeeName"
             v-model="item.unit_price"
             :step="0.01"
             :min="0"
@@ -204,7 +228,7 @@ async function save() {
             {{ formatCurrency(calculateSubtotal(item)) }}
           </span>
           <UButton
-            v-if="form.items.length > 1"
+            v-if="!item.historicalFeeName && form.items.length > 1"
             size="xs"
             color="error"
             variant="outline"

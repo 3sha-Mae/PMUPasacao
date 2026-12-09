@@ -77,7 +77,7 @@ async function submitDeductStock() {
       <div class="flex items-center justify-between">
         <div>
           <h1 class="text-2xl font-bold">{{ item.item_name }}</h1>
-          <p class="text-slate-500">Inventory Item #{{ item.id }}</p>
+          <p class="text-muted">Inventory Item #{{ item.id }}</p>
         </div>
         <div class="flex gap-2">
           <UButton v-if="can('edit inventory')" :to="`/inventory/inventory-list/edit/${item.id}`"  icon="i-lucide-edit" > Edit </UButton>
@@ -196,11 +196,11 @@ async function submitDeductStock() {
 
         <div class="flex items-center justify-between mt-4">
           <div class="flex items-center gap-2">
-            <span class="text-sm text-slate-500">Rows per page:</span>
+            <span class="text-sm text-muted">Rows per page:</span>
             <USelect v-model="pageSize" :items="[5, 10, 20, 30, 50]" class="w-20" />
           </div>
           <div class="flex items-center gap-2">
-            <span class="text-sm text-slate-500">Go to page:</span>
+            <span class="text-sm text-muted">Go to page:</span>
             <UInput v-model="goToPageInput" type="number" :min="1" :max="totalPages" class="w-16" @keyup.enter="handleGoToPage" />
             <UButton size="sm" @click="handleGoToPage">Go</UButton>
           </div>

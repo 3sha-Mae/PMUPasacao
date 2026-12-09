@@ -48,6 +48,8 @@ class InventoryItemController extends Controller
             'unit' => 'nullable|string',
             'status' => 'nullable|in:available,inactive,damaged,low_stock,out_of_stock',
             'minimum_stock' => 'nullable|integer|min:0',
+            'restock_target' => 'nullable|integer|min:1|max:1000000',
+            'low_stock_threshold' => 'nullable|integer|min:0|max:1000000',
             'reorder_quantity' => 'nullable|integer|min:0',
             'average_daily_usage' => 'nullable|numeric|min:0',
         ]);
@@ -56,7 +58,7 @@ class InventoryItemController extends Controller
 
         $item = InventoryItem::create($data);
 
-        $this->logAudit('create', 'inventory_items', $item->id, null, $this->modelToArray($item, ['item_name', 'category', 'category_type', 'quantity', 'unit', 'status', 'minimum_stock', 'reorder_quantity', 'average_daily_usage']));
+        $this->logAudit('create', 'inventory_items', $item->id, null, $this->modelToArray($item, ['item_name', 'category', 'category_type', 'quantity', 'unit', 'status', 'minimum_stock', 'restock_target', 'low_stock_threshold', 'reorder_quantity', 'average_daily_usage']));
 
         return new InventoryItemResource($item);
     }
@@ -76,6 +78,8 @@ class InventoryItemController extends Controller
             'unit' => 'nullable|string',
             'status' => 'nullable|in:available,inactive,damaged,low_stock,out_of_stock',
             'minimum_stock' => 'nullable|integer|min:0',
+            'restock_target' => 'nullable|integer|min:1|max:1000000',
+            'low_stock_threshold' => 'nullable|integer|min:0|max:1000000',
             'reorder_quantity' => 'nullable|integer|min:0',
             'average_daily_usage' => 'nullable|numeric|min:0',
         ]);
@@ -83,7 +87,7 @@ class InventoryItemController extends Controller
         return DB::transaction(function () use ($item, $data) {
             $item = InventoryItem::query()->lockForUpdate()->findOrFail($item->id);
             $data['minimum_stock'] = $this->calculateMinStock($data, $item);
-            $fields = ['item_name', 'category', 'category_type', 'quantity', 'unit', 'status', 'minimum_stock', 'reorder_quantity', 'average_daily_usage'];
+            $fields = ['item_name', 'category', 'category_type', 'quantity', 'unit', 'status', 'minimum_stock', 'restock_target', 'low_stock_threshold', 'reorder_quantity', 'average_daily_usage'];
             $oldValues = $this->modelToArray($item, $fields);
             $item->update($data);
             $this->logAudit('update', 'inventory_items', $item->id, $oldValues, $this->modelToArray($item, $fields));
@@ -207,15 +211,20 @@ class InventoryItemController extends Controller
 
     public function updatePrice(Request $request, InventoryItem $item)
     {
+        abort_unless($request->user()->hasRole('Port Manager'), 403);
+
         $data = $request->validate([
-            'price' => 'required|numeric|min:0',
+            'price' => 'required|numeric|decimal:0,2|between:0,9999999999.99',
         ]);
 
-        $oldPrice = $item->price;
+        $item = DB::transaction(function () use ($item, $data) {
+            $lockedItem = InventoryItem::query()->lockForUpdate()->findOrFail($item->id);
+            $oldPrice = $lockedItem->price;
+            $lockedItem->update(['price' => $data['price']]);
+            $this->logAudit('update', 'inventory_items', $lockedItem->id, ['price' => $oldPrice], ['price' => $lockedItem->price]);
 
-        $item->update(['price' => $data['price']]);
-
-        $this->logAudit('update', 'inventory_items', $item->id, ['price' => $oldPrice], ['price' => $item->price]);
+            return $lockedItem;
+        });
 
         return new InventoryItemResource($item);
     }

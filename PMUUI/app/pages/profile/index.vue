@@ -218,7 +218,7 @@ async function handleProfilePictureUpload() {
     <div class="pmu-page max-w-2xl">
         <div>
             <!-- <h1 class="text-2xl font-bold">Profile</h1> -->
-            <p class="text-slate-500">Manage your personal information.</p>
+            <p class="text-muted">Manage your personal information.</p>
         </div>
 
         <div v-if="fetching" class="flex items-center justify-center py-12">
@@ -259,8 +259,8 @@ async function handleProfilePictureUpload() {
                 </UFormField>
 
                 <div v-if="originalForm.role || originalForm.status"
-                    class="text-sm text-slate-500 space-y-1 pt-4 border-t border-slate-200">
-                    <p><strong class="text-slate-700">Role:</strong>
+                    class="text-sm text-muted space-y-1 pt-4 border-t border-slate-200">
+                    <p><strong class="text-default">Role:</strong>
 
                     <ul v-if="originalForm.role && originalForm.role.length > 0">
                         <li v-for="role in originalForm.role" :key="role">
@@ -274,9 +274,9 @@ async function handleProfilePictureUpload() {
 
                     </p>
 
-                    <p><strong class="text-slate-700">Status:</strong> {{ originalForm.status || "N/A" }}</p>
+                    <p><strong class="text-default">Status:</strong> {{ originalForm.status || "N/A" }}</p>
                     <p v-if="originalForm.created_at">
-                        <strong class="text-slate-700">Member since:</strong>
+                        <strong class="text-default">Member since:</strong>
                         {{ new Date(originalForm.created_at).toLocaleDateString() }}
                     </p>
                 </div>
@@ -296,7 +296,7 @@ async function handleProfilePictureUpload() {
             </template>
             <template #body>
                 <div class="space-y-4">
-                    <p class="text-sm text-slate-600">
+                    <p class="text-sm text-toned">
                         Please enter your current password to save the changes.
                     </p>
                     <UFormField label="Password" name="password">
