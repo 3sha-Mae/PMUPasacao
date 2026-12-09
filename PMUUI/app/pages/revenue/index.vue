@@ -76,9 +76,6 @@ const totalRevenue = computed(() =>
   revenue.value.reduce((total, source) => total + Number(source.amount), 0),
 );
 const totalRevenueLabel = computed(() => currency(totalRevenue.value));
-const totalFeeItems = computed(() =>
-  revenue.value.reduce((total, source) => total + Number(source.count), 0),
-);
 const chartColors = [
   "#173d63", "#2475b7", "#64a5dc", "#167970", "#60b7a5", "#6752a2",
   "#a082d0", "#a95c26", "#dfab57", "#a04666", "#db83a4", "#697b96",
@@ -220,23 +217,13 @@ const columns: TableColumn<(typeof rankedRevenue.value)[number]>[] = [
 
     <div v-else class="pmu-page">
       <UAlert v-if="error" color="error" :title="error" />
-      <div class="grid gap-4 sm:grid-cols-3">
-        <UCard>
-          <template #header>Actual Revenue</template>
-          <p class="text-2xl font-bold text-highlighted">
-            {{ actualRevenue === null ? 'Unavailable' : currency(actualRevenue) }}
-          </p>
-          <p class="text-sm text-muted">{{ periodLabel }}</p>
-        </UCard>
-        <UCard v-if="!error">
-          <template #header>Total Fee Items</template>
-          <p class="text-2xl font-bold text-highlighted">{{ totalFeeItems.toLocaleString("en-PH") }}</p>
-        </UCard>
-        <UCard v-if="!error">
-          <template #header>Revenue Sources</template>
-          <p class="text-2xl font-bold text-highlighted">{{ revenue.length }}</p>
-        </UCard>
-      </div>
+      <UCard class="w-full sm:max-w-sm">
+        <template #header>Actual Revenue</template>
+        <p class="text-2xl font-bold text-highlighted">
+          {{ actualRevenue === null ? 'Unavailable' : currency(actualRevenue) }}
+        </p>
+        <p class="text-sm text-muted">{{ periodLabel }}</p>
+      </UCard>
 
       <UCard v-if="!error" class="@container/revenue">
         <template #header><h2 class="font-semibold text-highlighted">Revenue by Port Service</h2></template>
